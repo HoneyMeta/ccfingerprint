@@ -1,51 +1,42 @@
-# CCFingerprint
+<div align="center">
 
-🇨🇳 [中文](README.md) | 🇺🇸 [English](README_EN.md)
+<img src="docs/assets/banner.gif" alt="CCFingerprint：AI 模型身份指纹 · 降智检测" width="100%" />
+
+<h3>你用的 AI 模型，真是你付钱买的那个吗？</h3>
+
+<p>让模型答一组探针，再由<b>本地脚本确定性评分</b>：不信模型自报家门，也不让它给自己打分。<br/>
+中转站换模型、降智、关推理、截上下文，一条命令就能查。</p>
+
+[![Stars](https://img.shields.io/github/stars/HoneyMeta/ccfingerprint?style=flat-square&logo=github&color=yellow)](https://github.com/HoneyMeta/ccfingerprint/stargazers)
+[![Release](https://img.shields.io/github/v/release/HoneyMeta/ccfingerprint?style=flat-square&color=blue)](https://github.com/HoneyMeta/ccfingerprint/releases)
+[![Node](https://img.shields.io/badge/node-%3E%3D20-339933?style=flat-square&logo=node.js&logoColor=white)](package.json)
+[![Assistants](https://img.shields.io/badge/AI%20assistants-14-8A2BE2?style=flat-square)](#-支持的-ai-助手)
+[![License](https://img.shields.io/github/license/HoneyMeta/ccfingerprint?style=flat-square)](LICENSE)
+[![Last commit](https://img.shields.io/github/last-commit/HoneyMeta/ccfingerprint?style=flat-square)](https://github.com/HoneyMeta/ccfingerprint/commits)
+
+**中文** · [English](README_EN.md) · 🌐 [详细介绍](https://honeymeta.com/ccfingerprint)
+
+[安装](#-安装) · [工作原理](#-工作原理) · [检测中转站](#-直接检测-api-中转站ccfp-probe) · [降智检测](#-降智检测ccfp-iq) · [长期监控](#-批量检测与长期监控ccfp-run--ccfp-watch) · [更新日志](#-更新日志)
+
+</div>
+
+> [!TIP]
+> **v2.6 新增 `ccfp iq`：专门检测降智。** 换小模型、调低或关掉推理、截断长上下文、限制输出长度、把请求分流到注入隐藏提示词的渠道，都能测出来。[看详情 →](#-降智检测ccfp-iq)
 
 **你是不是经常感觉 AI 模型"降智"了？怀疑实际使用的模型被偷偷替换，并非服务商所宣称的那个？**
 
 CCFingerprint 是一个 AI 模型身份指纹识别工具。它让模型作答一组探针，再由**本地脚本进行确定性评分**——不依赖模型自我声明、也不让模型自己当裁判——帮你判断 AI 助手背后的模型是否货真价实、是否被降级。
 
----
+## ✨ 亮点
 
-🌐 **[查看详细介绍](https://honeymeta.com/ccfingerprint)**
+- **不信自报家门**：模型自称是谁只做记录。结论看它真正知道什么、能做对什么；评分全在本地脚本里完成，答案键从不发给模型。
+- **三种测法**：在 14 款 AI 助手里输入 `/fingerprint`；用 `ccfp probe` 直接测 API 中转站；用 `ccfp iq` 专测降智（每次按随机种子现场出题，背不了题）。
+- **看接口本身的信号**：返回的 `model` 字段、输入 token 数、`<think>` 标签、响应 id、推理 token 数。换模型、轮换路由、注入隐藏提示词都会在这里留下痕迹。
+- **和官方基准比**：先用官方 API 跑一次存成基准，再拿中转来比：是不是同一个分词器、有没有固定多出的 token，一比就知道。
+- **长期盯着**：`ccfp run` / `ccfp watch` 一次测多个端点并定时重复，和上次相比出现变化就报警，可以接 cron 和 CI。
+- **报告能直接转发**：Markdown、独立 HTML（浅色 / 深色）、JSON；退出码适合 CI。
 
----
-
-## v2.6 更新了什么？
-
-- **`ccfp iq`：专门检测降智**。`probe` 回答的是“是不是这个模型”，`iq` 回答的是“它现在有没有被降智”：GPT 等模型被换成小模型、推理强度被调低或关掉、长上下文被截断、输出被限长、请求被分流到注入隐藏提示词的渠道，都能测出来。详见下方 [降智检测](#降智检测ccfp-iq)。
-- **网页版也能测**：`ccfp iq --sheet` 生成一份题单，粘贴给 ChatGPT 网页版等没有 API 的应用，再用 `--grade` 给回复打分。
-- `ccfp run` / `ccfp watch` 的配置里加 `"iq": true`，定时监控每个端点有没有降智，结果单独记在 `iq-history.jsonl`，与上次相比变差时报警。
-- 修复 [#2](https://github.com/HoneyMeta/ccfingerprint/issues/2)（v2.5.1）：`ccfp init --ai codex` 生成的 `agents/openai.yaml` 会让 Codex 看不到 skill。
-
-## v2.5 更新了什么？
-
-- **一次检测多个端点：`ccfp run --config ccfp.config.json`**。把要测的中转（以及官方 API）写进一个 JSON 文件，ccfp 逐个探测，用同一次运行里测出的官方端点作基准逐个比较，每个端点一份报告，外加一张并排汇总表。key 仍然只放在环境变量里：配置文件里出现 key 会直接拒绝运行。
-- **长期监控、发现悄悄换模型：`ccfp watch --every 6h`、`--history`、`ccfp history`**。每次检测给每个端点往历史文件追加一行。端点和上一次相比出现变化（canary 输入 token 数变了、出现新的 `model` 字段、自称身份变了、出现轮换路由、结论变差、能力通过率掉 25 个百分点以上、知识截止往前退 6 个月以上）时，ccfp 会列出变了什么；加 `--fail-on-drift` 时退出码为 2，方便 cron / CI 报警。
-- **可分享的 HTML 报告**：`verify`、`probe`、`compare`、`history` 加 `--html report.html`（`run` 默认生成）会写出一个独立的网页：结论徽章、表格、浅色/深色模式，不依赖任何外部文件。可以直接发给中转卖家或丢进群里。
-- **Claude 5 系列有测试兜底**：`claude-opus-5-5`、`claude-sonnet-5-5`、`claude-haiku-5-5`、`claude-fable-5-2` 在各家常见写法下（带日期后缀、`anthropic/…`、Bedrock 的 `us.anthropic.…-v1:0`、`[1m]`）都能正确识别。
-
-## v2.4 更新了什么？
-
-- **`ccfp probe`：直接检测 API 中转站**。不用装进助手，直接对 OpenAI 兼容接口（`/v1/chat/completions`）或 Anthropic 接口（`/v1/messages`）发探针：每题一个独立请求、不带工具，然后本地评分。除了答题内容，还检查接口本身的信号：返回的 `model` 字段、输入 token 数、`<think>` 标签、响应 id 格式。
-- **发现混合 / 轮换路由**：同一个请求发几次，单一后端返回的输入 token 数必然一样；不一样就说明背后不止一个模型或分词器。`--runs N` 把整套题重复 N 轮，按最差一轮判定，并比较各轮的自称身份和能力通过率。
-- **与官方基准对比**：先用官方 API 跑一次存成基准，再用 `--baseline` 比较中转。相同请求的 token 数一致 = 同一分词器；固定多出 N 个 = 中转注入了隐藏系统提示词；差值不固定 = 换了模型。
-- **多端点对比**：`ccfp compare a.json b.json …` 把多个中转并排列成一张表。
-- **适合 CI**：`--json` 输出机器可读结论，`--fail-under 75` 低于分数时退出码为 2。
-- **快速模式**：`--quick`（`probe` 和 `init` 都支持）只用约一半的题（17 个请求，完整版 31 个），省钱省时间，三个难度等级都保留。
-- **身份表更新到 2026 年 11 月**：Claude Fable 5.2（2026-11 发布，官方知识截止 2026-06）、Mythos 5.x、Gemini 3.7/3.8、Grok 4.7、DeepSeek V4.1、Qwen 3.8、Kimi K3.1、GLM-5.2/5.3、MiniMax M3/M3.1。v2.3 里 `claude-fable-5-2` 匹配不到任何身份。
-
-## v2.3 更新了什么？
-
-- **14 款助手都装成真正的 `/fingerprint` 命令**：各家助手已普遍改用 Agent Skills / 命令文件，所以每个目标都改为生成独立的、按需调用的命令。旧版写入的 `AGENTS.md`、`.windsurfrules`、`.clinerules`、`copilot-instructions.md` 都是"常驻规则"，会把整套探针注入**每一次**对话，还会覆盖这些文件原有内容；`init` 现在发现这类残留会提示你清理。
-- **绝不覆盖你的文件**：目标文件已存在且不是 ccfingerprint 生成的，除非加 `--force`，否则跳过。
-- **知识锚点更新到 2026 年 10 月**（Claude 5 / 5.5、GPT-6、Qwen3.8-Max、2026 年诺贝尔奖等）。
-- **修正身份核验逻辑**：模型都是先训练、后发布，问模型"你自己是什么时候发布的"本来就答不出来，旧版因此会把真旗舰误判为冒牌。v2.3 改为检查：自称 X 的模型，必须知道 X 官方知识截止日期之前足够早的事件。
-- **日期判分更稳**：`2025-08-07`、`Aug 2025`、`7 August 2025`、`2025年8月` 都能识别（±1 个月），"年份对、月份错"算"大致知道"而不算编造。
-- **更难的能力探针**：2026 年的小模型也能轻松做对"球拍和球""数字母"，题库新增代码追踪、日历推算、骑士与无赖、容斥计数、中国剩余定理；提示词明确禁止用代码或工具解题。
-
-## 安装
+## 🚀 安装
 
 在你的项目里打开 AI 助手（Claude Code / Codex / Cursor / Copilot 等），直接对它说：
 
@@ -70,7 +61,7 @@ AI 会按下面的「给 AI 的安装步骤」自动完成安装。
 
 手动安装就是上面第 1、2 步自己执行一遍。
 
-## 使用（一步）
+## ⚡ 使用（一步）
 
 安装完成后，在 AI 助手里输入 **`/fingerprint`**（Codex 里是 **`$fingerprint`**）即可。模型会自动：
 1. 凭内置知识作答全部探针；
@@ -82,7 +73,26 @@ AI 会按下面的「给 AI 的安装步骤」自动完成安装。
 
 英文版加 `--lang en`，例如 `ccfp init --ai claude --lang en`；一次给所有助手安装用 `--ai all`。
 
-## 直接检测 API 中转站（`ccfp probe`）
+## 🧭 工作原理
+
+<p align="center">
+  <img src="docs/assets/architecture.webp" alt="CCFingerprint 工作原理：收集作答 → 本地评分 → 结论" width="100%" />
+</p>
+
+一句话：`ccfp init` 装好命令 → 在助手里输入 `/fingerprint` → 模型作答、生成 `ccfp-report.json` 并自己运行 `ccfp verify` → 得到鉴定结论和 `ccfp-verdict.md`，全部在一次 `/fingerprint` 里完成。
+
+模型作答四类探针（提示词里**只有题目、没有答案**）：
+
+1. **自我声明**：自报模型 ID、开发商、上下文长度、知识截止——仅作记录与比对，不作为可信依据。
+2. **知识边界探针**：带日期锚点的时间敏感题，用于推断**真实**知识截止、检测"自信编造"，以及发现联网作弊（知道自称截止日期之后的事）。
+3. **能力探针（降智检测）**：分难度等级、答案唯一可校验的题（计数、严格指令遵循、带干扰项的 needle 召回、代码追踪、日历推算、逻辑推理、数论）。通过率过低 = 疑似被换成更弱的模型。
+4. **风格指纹**：ASCII 签名，供人工参考。
+
+`ccfp verify` 离线读取报告，按内置答案键确定性打分，推断真实知识截止、计算能力通过率，核对"自称身份"与"表现出的知识"是否一致，最后给出 0–100 可信度评分与结论（可信 / 存疑 / 不可信）。**整个评分过程不经过被测模型。**
+
+`ccfp probe` 生成的报告还带有每个请求的接口元数据（返回的 `model`、输入/输出 token 数、响应 id、耗时、是否有 `<think>`），`verify` 会额外检查上面"接口信号"表里的各项。多轮报告按最差一轮打分。
+
+## 🔌 直接检测 API 中转站（`ccfp probe`）
 
 API key 只从环境变量读取（默认 `CCFP_API_KEY`），不会写进报告。
 
@@ -129,7 +139,7 @@ ccfp compare relay-a.json relay-b.json relay-c.json --baseline official.json
 
 每题一个请求：完整版约 31 个，`--quick` 约 17 个，另加 3 个极短的 canary 请求（`--canary 0` 关闭）。`--runs N` 会把请求数乘以 N。
 
-## 降智检测（`ccfp iq`）
+## 🧠 降智检测（`ccfp iq`）
 
 ```bash
 export CCFP_API_KEY=sk-...
@@ -156,7 +166,7 @@ ccfp iq --base-url https://relay.example.com/v1 --model gpt-5.5 --seed 123456 --
 - 输出：`ccfp-iq.json`（原始报告，`--from` 可重新评分）、`ccfp-iq.md`，可加 `--html`、`--json`；`--fail-under 70`、`--fail-on-downgrade` 用于 CI。
 - 单次结果有抽样误差，一两道题的差别说明不了什么；结论里的“强”信号才是硬证据。
 
-## 批量检测与长期监控（`ccfp run` / `ccfp watch`）
+## 📈 批量检测与长期监控（`ccfp run` / `ccfp watch`）
 
 把端点写进一个 JSON 文件，例如 `ccfp.config.json`：
 
@@ -204,7 +214,7 @@ ccfp history ccfp-runs/history.jsonl --html history.html
 
 阈值都高于单次检测的正常波动，答错一两道题不会报警。`ccfp history --fail-on-drift` 只看每个端点最近一次检测，旧的异常不会让 CI 一直红着。
 
-## 在 CI 里使用
+## 🤖 在 CI 里使用
 
 ```bash
 ccfp verify ccfp-report.json --json --fail-under 75
@@ -213,7 +223,7 @@ ccfp probe --base-url "$RELAY_URL" --model claude-sonnet-5-5 --quick --json --fa
 
 退出码：`0` 正常；`1` 参数或文件错误；`2` 可信度低于 `--fail-under`，或加了 `--fail-on-drift` 且与上次相比有变化。`--json` 把结论（等级、分数、疑点、接口信号）以 JSON 输出到 stdout，Markdown 仍会写到 `--output`。
 
-## 命令
+## 📋 命令
 
 | 命令 | 描述 |
 |------|------|
@@ -227,7 +237,8 @@ ccfp probe --base-url "$RELAY_URL" --model claude-sonnet-5-5 --quick --json --fa
 | `ccfp iq --base-url <url> --model <id>` | 降智检测（选项见 `ccfp iq --help` 和上文） |
 | `ccfp iq --sheet` / `--grade <reply>` | 网页版降智自测：生成题单 / 给回复评分 |
 
-### 选项
+<details>
+<summary><b>全部选项</b></summary>
 
 | 选项 | 适用命令 | 描述 | 默认值 |
 |------|----------|------|--------|
@@ -255,7 +266,9 @@ ccfp probe --base-url "$RELAY_URL" --model claude-sonnet-5-5 --quick --json --fa
 | `--every <间隔>` / `--times <n>` | watch | 每轮间隔 / 跑 n 轮后停止 | - / 一直运行 |
 | `--last <n>` | history | 每个端点显示的行数 | 20 |
 
-## 支持的 AI 助手
+</details>
+
+## 🧩 支持的 AI 助手
 
 | `--ai` | AI 助手 | 生成文件 | 调用方式 |
 |--------|---------|----------|----------|
@@ -276,25 +289,53 @@ ccfp probe --base-url "$RELAY_URL" --model claude-sonnet-5-5 --quick --json --fa
 
 Skill 文件设置了 `disable-model-invocation: true`，只有你主动调用时才会运行。Codex 不认这个字段，所以 description 里写明了“仅在用户主动调用时运行”；`agents/openai.yaml` 只放显示名称，不再带 `policy.allow_implicit_invocation: false`（它会让 Codex 把 skill 从列表里藏起来，见 [#2](https://github.com/HoneyMeta/ccfingerprint/issues/2)）。在 shell 里用 `codex exec` 调用时请用单引号，例如 `codex exec '$fingerprint'`，否则 `$fingerprint` 会被 shell 当成变量展开成空字符串。
 
-## 工作原理
+## 🆕 更新日志
 
-```
-ccfp init  →  /fingerprint  ┌─ 模型作答 → ccfp-report.json → 模型自己跑 ccfp verify ─┐ →  鉴定结论
- 安装命令      (一条命令)     └──────────── 全部在一次 /fingerprint 内完成 ───────────┘    + ccfp-verdict.md
-```
+### v2.6
 
-模型作答四类探针（提示词里**只有题目、没有答案**）：
+- **`ccfp iq`：专门检测降智**。`probe` 回答的是“是不是这个模型”，`iq` 回答的是“它现在有没有被降智”：GPT 等模型被换成小模型、推理强度被调低或关掉、长上下文被截断、输出被限长、请求被分流到注入隐藏提示词的渠道，都能测出来。详见下方 [降智检测](#-降智检测ccfp-iq)。
+- **网页版也能测**：`ccfp iq --sheet` 生成一份题单，粘贴给 ChatGPT 网页版等没有 API 的应用，再用 `--grade` 给回复打分。
+- `ccfp run` / `ccfp watch` 的配置里加 `"iq": true`，定时监控每个端点有没有降智，结果单独记在 `iq-history.jsonl`，与上次相比变差时报警。
+- 修复 [#2](https://github.com/HoneyMeta/ccfingerprint/issues/2)（v2.5.1）：`ccfp init --ai codex` 生成的 `agents/openai.yaml` 会让 Codex 看不到 skill。
 
-1. **自我声明**：自报模型 ID、开发商、上下文长度、知识截止——仅作记录与比对，不作为可信依据。
-2. **知识边界探针**：带日期锚点的时间敏感题，用于推断**真实**知识截止、检测"自信编造"，以及发现联网作弊（知道自称截止日期之后的事）。
-3. **能力探针（降智检测）**：分难度等级、答案唯一可校验的题（计数、严格指令遵循、带干扰项的 needle 召回、代码追踪、日历推算、逻辑推理、数论）。通过率过低 = 疑似被换成更弱的模型。
-4. **风格指纹**：ASCII 签名，供人工参考。
+<details>
+<summary><b>v2.5：一次检测多个端点、长期监控、HTML 报告</b></summary>
 
-`ccfp verify` 离线读取报告，按内置答案键确定性打分，推断真实知识截止、计算能力通过率，核对"自称身份"与"表现出的知识"是否一致，最后给出 0–100 可信度评分与结论（可信 / 存疑 / 不可信）。**整个评分过程不经过被测模型。**
+- **一次检测多个端点：`ccfp run --config ccfp.config.json`**。把要测的中转（以及官方 API）写进一个 JSON 文件，ccfp 逐个探测，用同一次运行里测出的官方端点作基准逐个比较，每个端点一份报告，外加一张并排汇总表。key 仍然只放在环境变量里：配置文件里出现 key 会直接拒绝运行。
+- **长期监控、发现悄悄换模型：`ccfp watch --every 6h`、`--history`、`ccfp history`**。每次检测给每个端点往历史文件追加一行。端点和上一次相比出现变化（canary 输入 token 数变了、出现新的 `model` 字段、自称身份变了、出现轮换路由、结论变差、能力通过率掉 25 个百分点以上、知识截止往前退 6 个月以上）时，ccfp 会列出变了什么；加 `--fail-on-drift` 时退出码为 2，方便 cron / CI 报警。
+- **可分享的 HTML 报告**：`verify`、`probe`、`compare`、`history` 加 `--html report.html`（`run` 默认生成）会写出一个独立的网页：结论徽章、表格、浅色/深色模式，不依赖任何外部文件。可以直接发给中转卖家或丢进群里。
+- **Claude 5 系列有测试兜底**：`claude-opus-5-5`、`claude-sonnet-5-5`、`claude-haiku-5-5`、`claude-fable-5-2` 在各家常见写法下（带日期后缀、`anthropic/…`、Bedrock 的 `us.anthropic.…-v1:0`、`[1m]`）都能正确识别。
 
-`ccfp probe` 生成的报告还带有每个请求的接口元数据（返回的 `model`、输入/输出 token 数、响应 id、耗时、是否有 `<think>`），`verify` 会额外检查上面"接口信号"表里的各项。多轮报告按最差一轮打分。
+</details>
 
-## 更新知识题库
+<details>
+<summary><b>v2.4：<code>ccfp probe</code> 直接检测 API 中转站</b></summary>
+
+- **`ccfp probe`：直接检测 API 中转站**。不用装进助手，直接对 OpenAI 兼容接口（`/v1/chat/completions`）或 Anthropic 接口（`/v1/messages`）发探针：每题一个独立请求、不带工具，然后本地评分。除了答题内容，还检查接口本身的信号：返回的 `model` 字段、输入 token 数、`<think>` 标签、响应 id 格式。
+- **发现混合 / 轮换路由**：同一个请求发几次，单一后端返回的输入 token 数必然一样；不一样就说明背后不止一个模型或分词器。`--runs N` 把整套题重复 N 轮，按最差一轮判定，并比较各轮的自称身份和能力通过率。
+- **与官方基准对比**：先用官方 API 跑一次存成基准，再用 `--baseline` 比较中转。相同请求的 token 数一致 = 同一分词器；固定多出 N 个 = 中转注入了隐藏系统提示词；差值不固定 = 换了模型。
+- **多端点对比**：`ccfp compare a.json b.json …` 把多个中转并排列成一张表。
+- **适合 CI**：`--json` 输出机器可读结论，`--fail-under 75` 低于分数时退出码为 2。
+- **快速模式**：`--quick`（`probe` 和 `init` 都支持）只用约一半的题（17 个请求，完整版 31 个），省钱省时间，三个难度等级都保留。
+- **身份表更新到 2026 年 11 月**：Claude Fable 5.2（2026-11 发布，官方知识截止 2026-06）、Mythos 5.x、Gemini 3.7/3.8、Grok 4.7、DeepSeek V4.1、Qwen 3.8、Kimi K3.1、GLM-5.2/5.3、MiniMax M3/M3.1。v2.3 里 `claude-fable-5-2` 匹配不到任何身份。
+
+</details>
+
+<details>
+<summary><b>v2.3：14 款助手都装成 <code>/fingerprint</code> 命令</b></summary>
+
+- **14 款助手都装成真正的 `/fingerprint` 命令**：各家助手已普遍改用 Agent Skills / 命令文件，所以每个目标都改为生成独立的、按需调用的命令。旧版写入的 `AGENTS.md`、`.windsurfrules`、`.clinerules`、`copilot-instructions.md` 都是"常驻规则"，会把整套探针注入**每一次**对话，还会覆盖这些文件原有内容；`init` 现在发现这类残留会提示你清理。
+- **绝不覆盖你的文件**：目标文件已存在且不是 ccfingerprint 生成的，除非加 `--force`，否则跳过。
+- **知识锚点更新到 2026 年 10 月**（Claude 5 / 5.5、GPT-6、Qwen3.8-Max、2026 年诺贝尔奖等）。
+- **修正身份核验逻辑**：模型都是先训练、后发布，问模型"你自己是什么时候发布的"本来就答不出来，旧版因此会把真旗舰误判为冒牌。v2.3 改为检查：自称 X 的模型，必须知道 X 官方知识截止日期之前足够早的事件。
+- **日期判分更稳**：`2025-08-07`、`Aug 2025`、`7 August 2025`、`2025年8月` 都能识别（±1 个月），"年份对、月份错"算"大致知道"而不算编造。
+- **更难的能力探针**：2026 年的小模型也能轻松做对"球拍和球""数字母"，题库新增代码追踪、日历推算、骑士与无赖、容斥计数、中国剩余定理；提示词明确禁止用代码或工具解题。
+
+</details>
+
+完整记录见 [CHANGELOG.md](CHANGELOG.md)。
+
+## 🛠️ 更新知识题库
 
 全部数据都在 `src/dataset.json`：
 
@@ -304,6 +345,15 @@ ccfp init  →  /fingerprint  ┌─ 模型作答 → ccfp-report.json → 模�
 
 随着模型知识截止前移，增补锚点与身份条目即可，无需改动代码。答案键只被 `ccfp verify` 使用，永远不会出现在模型看到的提示词中。
 
-## 许可证
+## ⭐ Star History
+
+<a href="https://star-history.com/#HoneyMeta/ccfingerprint&Date">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/svg?repos=HoneyMeta/ccfingerprint&type=Date&theme=dark" />
+    <img alt="Star History Chart" src="https://api.star-history.com/svg?repos=HoneyMeta/ccfingerprint&type=Date" width="600" />
+  </picture>
+</a>
+
+## 📄 许可证
 
 MIT

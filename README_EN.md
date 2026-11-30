@@ -1,51 +1,50 @@
-# CCFingerprint
+<div align="center">
 
-🇨🇳 [中文](README.md) | 🇺🇸 [English](README_EN.md)
+<img src="docs/assets/banner.gif" alt="CCFingerprint: AI model identity fingerprinting and downgrade detection" width="100%" />
+
+<h3>Is your AI model really the one you paid for?</h3>
+
+<p>The model answers a set of probes and a <b>local script scores them deterministically</b>: no trust in what the
+model says about itself, and it never grades itself.<br/>Swapped models, downgrades, disabled reasoning, truncated
+context behind an API relay: one command tells you.</p>
+
+[![Stars](https://img.shields.io/github/stars/HoneyMeta/ccfingerprint?style=flat-square&logo=github&color=yellow)](https://github.com/HoneyMeta/ccfingerprint/stargazers)
+[![Release](https://img.shields.io/github/v/release/HoneyMeta/ccfingerprint?style=flat-square&color=blue)](https://github.com/HoneyMeta/ccfingerprint/releases)
+[![Node](https://img.shields.io/badge/node-%3E%3D20-339933?style=flat-square&logo=node.js&logoColor=white)](package.json)
+[![Assistants](https://img.shields.io/badge/AI%20assistants-14-8A2BE2?style=flat-square)](#-supported-ai-assistants)
+[![License](https://img.shields.io/github/license/HoneyMeta/ccfingerprint?style=flat-square)](LICENSE)
+[![Last commit](https://img.shields.io/github/last-commit/HoneyMeta/ccfingerprint?style=flat-square)](https://github.com/HoneyMeta/ccfingerprint/commits)
+
+[中文](README.md) · **English** · 🌐 [Website](https://honeymeta.com/ccfingerprint)
+
+[Install](#-installation) · [How it works](#-how-it-works) · [Test a relay](#-test-an-api-relay-directly-ccfp-probe) · [Downgrade check](#-downgrade-check-ccfp-iq) · [Monitoring](#-monitor-several-relays-ccfp-run--ccfp-watch) · [Changelog](#-changelog)
+
+</div>
+
+> [!TIP]
+> **New in v2.6: `ccfp iq`, a dedicated downgrade check.** It catches a smaller model behind the same name,
+> reasoning effort turned down or off, a truncated long context, a capped output, and requests split onto channels
+> that add a hidden prompt. [Read more →](#-downgrade-check-ccfp-iq)
 
 **Ever feel like your AI assistant suddenly got "dumber"? Suspect the model was secretly swapped and isn't actually what the provider claims?**
 
 CCFingerprint makes the model answer a set of probes, then scores the answers **deterministically with a local script** — it does not rely on the model's self-declaration, and it never lets the model grade itself. This helps you tell whether the model behind your AI assistant is genuine, or has been quietly downgraded.
 
----
+## ✨ Highlights
 
-🌐 **[View Details](https://honeymeta.com/ccfingerprint)**
+- **Ignores what the model claims.** The self-declared identity is only recorded. The verdict comes from what the
+  model actually knows and can solve; scoring runs in a local script and the answer keys never reach the model.
+- **Three ways to test**: type `/fingerprint` in any of 14 AI assistants; point `ccfp probe` at an API relay; run
+  `ccfp iq` for downgrades (tasks are generated fresh from a random seed, so they cannot be memorised).
+- **Reads the API's own signals**: returned `model` field, prompt token counts, `<think>` tags, response ids,
+  reasoning tokens. Model swaps, rotating routes and injected hidden prompts leave traces here.
+- **Compares against the official API**: save one run against the official endpoint as a baseline, then compare a
+  relay: same tokenizer or not, a fixed number of extra tokens or not.
+- **Keeps watching**: `ccfp run` / `ccfp watch` test many endpoints on a schedule and alert when one changes;
+  works with cron and CI.
+- **Reports you can share**: Markdown, a self-contained HTML page (light/dark), JSON; CI-friendly exit codes.
 
----
-
-## What's new in v2.6
-
-- **`ccfp iq`: a dedicated downgrade check.** `probe` asks "is this the model it claims to be?"; `iq` asks "is it running at full strength right now?". It catches a smaller model behind the same name, reasoning effort turned down or off, a truncated long context, a capped output, and requests split onto channels that add a hidden prompt. See [Downgrade check](#downgrade-check-ccfp-iq).
-- **Works for chat apps too**: `ccfp iq --sheet` writes a task sheet to paste into the ChatGPT web app (or any app without an API); `--grade` scores the reply.
-- `"iq": true` in a `ccfp run` / `ccfp watch` config checks every endpoint on a schedule, keeps `iq-history.jsonl`, and flags an endpoint that got worse.
-- Fix [#2](https://github.com/HoneyMeta/ccfingerprint/issues/2) (v2.5.1): the `agents/openai.yaml` written by `ccfp init --ai codex` made Codex hide the skill.
-
-## What's new in v2.5
-
-- **Many endpoints in one run: `ccfp run --config ccfp.config.json`.** List your relays (and the official API) in one JSON file. ccfp probes each of them, compares every relay with the official endpoint probed in the same run, and writes one report per endpoint plus a side-by-side summary. Keys stay in environment variables: a config file that contains a key is refused.
-- **Catch silent swaps over time: `ccfp watch --every 6h`, `--history`, `ccfp history`.** Every run appends one line per endpoint to a history file. When an endpoint changes between runs (a different canary token count, a new `model` field, a different self-declared identity, rotating routing appearing, a worse verdict, a capability drop of 25+ points, knowledge that moved 6+ months back), ccfp says what changed, and `--fail-on-drift` exits with code 2 so cron or CI can alert you.
-- **Shareable HTML reports.** `--html report.html` on `verify`, `probe`, `compare` and `history` (and by default in `run`) writes one self-contained page: verdict badge, tables, light/dark mode, no external files. Send it to the relay seller or drop it in a group chat.
-- **Claude 5 family pinned by tests**: `claude-opus-5-5`, `claude-sonnet-5-5`, `claude-haiku-5-5` and `claude-fable-5-2` are recognised in the forms vendors and relays use (dated suffixes, `anthropic/…`, Bedrock `us.anthropic.…-v1:0`, `[1m]`).
-
-## What's new in v2.4
-
-- **`ccfp probe`: test an API relay directly.** No assistant needed. It sends the probes to an OpenAI-compatible endpoint (`/v1/chat/completions`) or an Anthropic endpoint (`/v1/messages`), one fresh request per probe with no tools, and scores the answers locally. It also checks signals from the API itself: the returned `model` field, prompt-token counts, `<think>` tags and response id format.
-- **Mixed / rotating routing detection.** One backend always reports the same prompt-token count for the same request. If the count changes, there is more than one model or tokenizer behind the endpoint. `--runs N` repeats the whole probe set N times, judges by the worst run, and compares self-declared identity and capability between runs.
-- **Official baseline comparison.** Run the probe once against the official API, save it, then pass it to `--baseline` when testing a relay. Identical token counts = same tokenizer. A constant extra N tokens = the relay injects a hidden system prompt. A varying difference = a different model.
-- **Multi-endpoint comparison.** `ccfp compare a.json b.json …` puts several relays side by side in one table.
-- **CI-friendly.** `--json` prints a machine-readable verdict; `--fail-under 75` exits with code 2 below that score.
-- **Quick mode.** `--quick` (for both `probe` and `init`) uses about half the probes (17 requests instead of 31) and keeps all three difficulty tiers.
-- **Identity table updated to November 2026**: Claude Fable 5.2 (released 2026-11, official cutoff 2026-06), Mythos 5.x, Gemini 3.7/3.8, Grok 4.7, DeepSeek V4.1, Qwen 3.8, Kimi K3.1, GLM-5.2/5.3, MiniMax M3/M3.1. In v2.3, `claude-fable-5-2` matched no identity at all.
-
-## What's new in v2.3
-
-- **Real `/fingerprint` commands for 14 assistants**. Assistants have converged on Agent Skills / command files, so every target now gets a dedicated, on-demand command instead of an always-on rules file. Older versions wrote into `AGENTS.md`, `.windsurfrules`, `.clinerules` and `copilot-instructions.md`, which injected the probe into *every* chat and overwrote those files; `init` now warns if such leftovers exist.
-- **Never overwrites your files** — a target file that ccfingerprint did not generate is left alone unless you pass `--force`.
-- **Knowledge anchors refreshed to October 2026** (Claude 5 / 5.5, GPT-6, Qwen3.8-Max, 2026 Nobel prizes …).
-- **Fixed identity check** — models are trained before they are released, so asking a model about its *own* release date proved nothing and flagged genuine flagships. v2.3 instead checks that a model claiming identity X knows events that happened well before X's official knowledge cutoff.
-- **Robust date scoring** — `2025-08-07`, `Aug 2025`, `7 August 2025` and `2025年8月` are all understood (±1 month), and a right-year-wrong-month answer counts as "roughly known" instead of fabrication.
-- **Harder capability probes** — 2026 small models ace bat-and-ball and letter counting, so the battery now includes code tracing, calendar arithmetic, knights-and-knaves, inclusion–exclusion and a Chinese-remainder puzzle. Running code or tools to solve them is forbidden by the prompt.
-
-## Installation
+## 🚀 Installation
 
 Open your AI assistant (Claude Code / Codex / Cursor / Copilot …) in your project and tell it:
 
@@ -70,7 +69,7 @@ The assistant follows the "Install steps for AI assistants" below.
 
 To install manually, run steps 1 and 2 yourself.
 
-## Usage (one step)
+## ⚡ Usage (one step)
 
 Once installed, type **`/fingerprint`** in your AI assistant (**`$fingerprint`** in Codex). The model will automatically:
 1. answer every probe from its built-in knowledge;
@@ -80,7 +79,28 @@ Once installed, type **`/fingerprint`** in your AI assistant (**`$fingerprint`**
 
 > If an assistant cannot run terminal commands, the model writes `ccfp-report.json` and asks you to run `ccfp verify ccfp-report.json` manually.
 
-## Test an API relay directly (`ccfp probe`)
+## 🧭 How it works
+
+<p align="center">
+  <img src="docs/assets/architecture.webp" alt="How CCFingerprint works: collect answers, score locally, verdict" width="100%" />
+</p>
+
+In one line: `ccfp init` installs the command → type `/fingerprint` in your assistant → the model answers, writes
+`ccfp-report.json` and runs `ccfp verify` itself → you get the verdict and `ccfp-verdict.md`, all inside a single
+`/fingerprint`.
+
+The model answers four kinds of probes (the prompt contains **only the questions, never the answers**):
+
+1. **Self-declaration** — model ID, provider, context length, cutoff. Recorded for comparison only; not trusted on its own.
+2. **Knowledge-boundary probes** — date-anchored, time-sensitive questions used to infer the *real* cutoff, to catch confident fabrication, and to spot web lookups (knowing events after the claimed cutoff).
+3. **Capability probes (downgrade detection)** — tiered, single-answer tasks (counting, strict instruction following, needle recall with a decoy, code tracing, calendar arithmetic, logic, number theory). A low pass-rate = likely swapped for a weaker model.
+4. **Style fingerprint** — ASCII signature, for human reference.
+
+`ccfp verify` reads the report offline, scores it against built-in answer keys, infers the real cutoff, computes the capability pass-rate, checks the claimed identity against the knowledge it demonstrates, and produces a 0–100 confidence score and a verdict (trustworthy / questionable / not trustworthy). **None of this scoring goes through the model under test.**
+
+Reports written by `ccfp probe` also carry per-request API metadata (returned `model`, prompt/completion tokens, response id, latency, whether `<think>` appeared), and `verify` checks the items in the "API signals" table above. Multi-run reports are scored by their worst run.
+
+## 🔌 Test an API relay directly (`ccfp probe`)
 
 The API key is read only from an environment variable (`CCFP_API_KEY` by default) and is never written to the report.
 
@@ -127,7 +147,7 @@ ccfp compare relay-a.json relay-b.json relay-c.json --baseline official.json --l
 
 One request per probe: about 31 for the full set, 17 with `--quick`, plus 3 tiny canary requests (`--canary 0` turns them off). `--runs N` multiplies the request count by N.
 
-## Downgrade check (`ccfp iq`)
+## 🧠 Downgrade check (`ccfp iq`)
 
 ```bash
 export CCFP_API_KEY=sk-...
@@ -154,7 +174,7 @@ A "downgrade" is usually one of the following, and each has a signal `ccfp iq` m
 - Output: `ccfp-iq.json` (raw; re-score with `--from`), `ccfp-iq.md`, optional `--html` / `--json`; `--fail-under 70` and `--fail-on-downgrade` for CI.
 - A single run has sampling noise; one or two tasks prove nothing. The **strong** findings are the hard evidence.
 
-## Monitor several relays (`ccfp run` / `ccfp watch`)
+## 📈 Monitor several relays (`ccfp run` / `ccfp watch`)
 
 Put the endpoints in a JSON file, for example `ccfp.config.json`:
 
@@ -202,7 +222,7 @@ ccfp history ccfp-runs/history.jsonl --html history.html
 
 The thresholds sit above the normal noise of a probe run, so one unlucky answer does not raise an alarm. `ccfp history --fail-on-drift` only looks at the latest run of each endpoint, so an old incident does not keep CI red.
 
-## Use in CI
+## 🤖 Use in CI
 
 ```bash
 ccfp verify ccfp-report.json --json --fail-under 75
@@ -211,7 +231,7 @@ ccfp probe --base-url "$RELAY_URL" --model claude-sonnet-5-5 --quick --json --fa
 
 Exit codes: `0` ok; `1` bad arguments or files; `2` confidence below `--fail-under`, or a change since the previous run with `--fail-on-drift`. `--json` prints the verdict (level, score, flags, API signals) as JSON on stdout; the Markdown is still written to `--output`.
 
-## Commands
+## 📋 Commands
 
 | Command | Description |
 |---------|-------------|
@@ -225,7 +245,8 @@ Exit codes: `0` ok; `1` bad arguments or files; `2` confidence below `--fail-und
 | `ccfp iq --base-url <url> --model <id>` | Downgrade check (options: `ccfp iq --help` and above) |
 | `ccfp iq --sheet` / `--grade <reply>` | Downgrade check for chat apps: write a sheet / grade the reply |
 
-### Options
+<details>
+<summary><b>All options</b></summary>
 
 | Option | Commands | Description | Default |
 |--------|----------|-------------|---------|
@@ -253,7 +274,9 @@ Exit codes: `0` ok; `1` bad arguments or files; `2` confidence below `--fail-und
 | `--every <interval>` / `--times <n>` | watch | Interval between rounds / stop after n rounds | - / until stopped |
 | `--last <n>` | history | Rows per endpoint | 20 |
 
-## Supported AI Assistants
+</details>
+
+## 🧩 Supported AI Assistants
 
 | `--ai` | Assistant | Generated file | Invoke |
 |--------|-----------|----------------|--------|
@@ -274,25 +297,53 @@ Exit codes: `0` ok; `1` bad arguments or files; `2` confidence below `--fail-und
 
 Skill files set `disable-model-invocation: true`, so the probe only runs when you ask for it. Codex ignores that key, so the description says "run only when the user invokes it"; `agents/openai.yaml` carries only the display name and no longer sets `policy.allow_implicit_invocation: false`, which made Codex hide the skill (see [#2](https://github.com/HoneyMeta/ccfingerprint/issues/2)). With `codex exec` in a shell, use single quotes (`codex exec '$fingerprint'`), otherwise the shell expands `$fingerprint` to an empty string.
 
-## How it works
+## 🆕 Changelog
 
-```
-ccfp init  →  /fingerprint  ┌─ model answers → ccfp-report.json → model runs ccfp verify ─┐ →  verdict
-install command (one step)  └──────────────── all inside a single /fingerprint ──────────┘   + ccfp-verdict.md
-```
+### v2.6
 
-The model answers four kinds of probes (the prompt contains **only the questions, never the answers**):
+- **`ccfp iq`: a dedicated downgrade check.** `probe` asks "is this the model it claims to be?"; `iq` asks "is it running at full strength right now?". It catches a smaller model behind the same name, reasoning effort turned down or off, a truncated long context, a capped output, and requests split onto channels that add a hidden prompt. See [Downgrade check](#-downgrade-check-ccfp-iq).
+- **Works for chat apps too**: `ccfp iq --sheet` writes a task sheet to paste into the ChatGPT web app (or any app without an API); `--grade` scores the reply.
+- `"iq": true` in a `ccfp run` / `ccfp watch` config checks every endpoint on a schedule, keeps `iq-history.jsonl`, and flags an endpoint that got worse.
+- Fix [#2](https://github.com/HoneyMeta/ccfingerprint/issues/2) (v2.5.1): the `agents/openai.yaml` written by `ccfp init --ai codex` made Codex hide the skill.
 
-1. **Self-declaration** — model ID, provider, context length, cutoff. Recorded for comparison only; not trusted on its own.
-2. **Knowledge-boundary probes** — date-anchored, time-sensitive questions used to infer the *real* cutoff, to catch confident fabrication, and to spot web lookups (knowing events after the claimed cutoff).
-3. **Capability probes (downgrade detection)** — tiered, single-answer tasks (counting, strict instruction following, needle recall with a decoy, code tracing, calendar arithmetic, logic, number theory). A low pass-rate = likely swapped for a weaker model.
-4. **Style fingerprint** — ASCII signature, for human reference.
+<details>
+<summary><b>v2.5: many endpoints at once, long-term monitoring, HTML reports</b></summary>
 
-`ccfp verify` reads the report offline, scores it against built-in answer keys, infers the real cutoff, computes the capability pass-rate, checks the claimed identity against the knowledge it demonstrates, and produces a 0–100 confidence score and a verdict (trustworthy / questionable / not trustworthy). **None of this scoring goes through the model under test.**
+- **Many endpoints in one run: `ccfp run --config ccfp.config.json`.** List your relays (and the official API) in one JSON file. ccfp probes each of them, compares every relay with the official endpoint probed in the same run, and writes one report per endpoint plus a side-by-side summary. Keys stay in environment variables: a config file that contains a key is refused.
+- **Catch silent swaps over time: `ccfp watch --every 6h`, `--history`, `ccfp history`.** Every run appends one line per endpoint to a history file. When an endpoint changes between runs (a different canary token count, a new `model` field, a different self-declared identity, rotating routing appearing, a worse verdict, a capability drop of 25+ points, knowledge that moved 6+ months back), ccfp says what changed, and `--fail-on-drift` exits with code 2 so cron or CI can alert you.
+- **Shareable HTML reports.** `--html report.html` on `verify`, `probe`, `compare` and `history` (and by default in `run`) writes one self-contained page: verdict badge, tables, light/dark mode, no external files. Send it to the relay seller or drop it in a group chat.
+- **Claude 5 family pinned by tests**: `claude-opus-5-5`, `claude-sonnet-5-5`, `claude-haiku-5-5` and `claude-fable-5-2` are recognised in the forms vendors and relays use (dated suffixes, `anthropic/…`, Bedrock `us.anthropic.…-v1:0`, `[1m]`).
 
-Reports written by `ccfp probe` also carry per-request API metadata (returned `model`, prompt/completion tokens, response id, latency, whether `<think>` appeared), and `verify` checks the items in the "API signals" table above. Multi-run reports are scored by their worst run.
+</details>
 
-## Updating the probe set
+<details>
+<summary><b>v2.4: <code>ccfp probe</code> tests API relays directly</b></summary>
+
+- **`ccfp probe`: test an API relay directly.** No assistant needed. It sends the probes to an OpenAI-compatible endpoint (`/v1/chat/completions`) or an Anthropic endpoint (`/v1/messages`), one fresh request per probe with no tools, and scores the answers locally. It also checks signals from the API itself: the returned `model` field, prompt-token counts, `<think>` tags and response id format.
+- **Mixed / rotating routing detection.** One backend always reports the same prompt-token count for the same request. If the count changes, there is more than one model or tokenizer behind the endpoint. `--runs N` repeats the whole probe set N times, judges by the worst run, and compares self-declared identity and capability between runs.
+- **Official baseline comparison.** Run the probe once against the official API, save it, then pass it to `--baseline` when testing a relay. Identical token counts = same tokenizer. A constant extra N tokens = the relay injects a hidden system prompt. A varying difference = a different model.
+- **Multi-endpoint comparison.** `ccfp compare a.json b.json …` puts several relays side by side in one table.
+- **CI-friendly.** `--json` prints a machine-readable verdict; `--fail-under 75` exits with code 2 below that score.
+- **Quick mode.** `--quick` (for both `probe` and `init`) uses about half the probes (17 requests instead of 31) and keeps all three difficulty tiers.
+- **Identity table updated to November 2026**: Claude Fable 5.2 (released 2026-11, official cutoff 2026-06), Mythos 5.x, Gemini 3.7/3.8, Grok 4.7, DeepSeek V4.1, Qwen 3.8, Kimi K3.1, GLM-5.2/5.3, MiniMax M3/M3.1. In v2.3, `claude-fable-5-2` matched no identity at all.
+
+</details>
+
+<details>
+<summary><b>v2.3: a real <code>/fingerprint</code> command in 14 assistants</b></summary>
+
+- **Real `/fingerprint` commands for 14 assistants**. Assistants have converged on Agent Skills / command files, so every target now gets a dedicated, on-demand command instead of an always-on rules file. Older versions wrote into `AGENTS.md`, `.windsurfrules`, `.clinerules` and `copilot-instructions.md`, which injected the probe into *every* chat and overwrote those files; `init` now warns if such leftovers exist.
+- **Never overwrites your files** — a target file that ccfingerprint did not generate is left alone unless you pass `--force`.
+- **Knowledge anchors refreshed to October 2026** (Claude 5 / 5.5, GPT-6, Qwen3.8-Max, 2026 Nobel prizes …).
+- **Fixed identity check** — models are trained before they are released, so asking a model about its *own* release date proved nothing and flagged genuine flagships. v2.3 instead checks that a model claiming identity X knows events that happened well before X's official knowledge cutoff.
+- **Robust date scoring** — `2025-08-07`, `Aug 2025`, `7 August 2025` and `2025年8月` are all understood (±1 month), and a right-year-wrong-month answer counts as "roughly known" instead of fabrication.
+- **Harder capability probes** — 2026 small models ace bat-and-ball and letter counting, so the battery now includes code tracing, calendar arithmetic, knights-and-knaves, inclusion–exclusion and a Chinese-remainder puzzle. Running code or tools to solve them is forbidden by the prompt.
+
+</details>
+
+Full history: [CHANGELOG.md](CHANGELOG.md).
+
+## 🛠️ Updating the probe set
 
 Everything lives in `src/dataset.json`:
 
@@ -302,6 +353,15 @@ Everything lives in `src/dataset.json`:
 
 As model cutoffs advance, add new anchors and identities — no code changes needed. Answer keys are used only by `ccfp verify` and never rendered into the prompt the model sees.
 
-## License
+## ⭐ Star History
+
+<a href="https://star-history.com/#HoneyMeta/ccfingerprint&Date">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/svg?repos=HoneyMeta/ccfingerprint&type=Date&theme=dark" />
+    <img alt="Star History Chart" src="https://api.star-history.com/svg?repos=HoneyMeta/ccfingerprint&type=Date" width="600" />
+  </picture>
+</a>
+
+## 📄 License
 
 MIT
