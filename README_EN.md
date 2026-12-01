@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="docs/assets/banner.gif" alt="CCFingerprint: AI model identity fingerprinting and downgrade detection" width="100%" />
+<img src="docs/assets/banner-en.gif" alt="CCFingerprint: catch swapped and downgraded AI models" width="100%" />
 
 <h3>Is your AI model really the one you paid for?</h3>
 
@@ -29,6 +29,10 @@ context behind an API relay: one command tells you.</p>
 **Ever feel like your AI assistant suddenly got "dumber"? Suspect the model was secretly swapped and isn't actually what the provider claims?**
 
 CCFingerprint makes the model answer a set of probes, then scores the answers **deterministically with a local script** — it does not rely on the model's self-declaration, and it never lets the model grade itself. This helps you tell whether the model behind your AI assistant is genuine, or has been quietly downgraded.
+
+<p align="center">
+  <img src="docs/assets/architecture-en.webp" alt="How CCFingerprint works: collect answers, score locally, verdict" width="100%" />
+</p>
 
 ## ✨ Highlights
 
@@ -81,13 +85,9 @@ Once installed, type **`/fingerprint`** in your AI assistant (**`$fingerprint`**
 
 ## 🧭 How it works
 
-<p align="center">
-  <img src="docs/assets/architecture.webp" alt="How CCFingerprint works: collect answers, score locally, verdict" width="100%" />
-</p>
-
 In one line: `ccfp init` installs the command → type `/fingerprint` in your assistant → the model answers, writes
 `ccfp-report.json` and runs `ccfp verify` itself → you get the verdict and `ccfp-verdict.md`, all inside a single
-`/fingerprint`.
+`/fingerprint` (diagram at the top of this page).
 
 The model answers four kinds of probes (the prompt contains **only the questions, never the answers**):
 

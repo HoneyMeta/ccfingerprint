@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="docs/assets/banner.gif" alt="CCFingerprint：AI 模型身份指纹 · 降智检测" width="100%" />
+<img src="docs/assets/banner-zh.gif" alt="CCFingerprint：AI 模型身份指纹 · 降智检测" width="100%" />
 
 <h3>你用的 AI 模型，真是你付钱买的那个吗？</h3>
 
@@ -10,7 +10,7 @@
 [![Stars](https://img.shields.io/github/stars/HoneyMeta/ccfingerprint?style=flat-square&logo=github&color=yellow)](https://github.com/HoneyMeta/ccfingerprint/stargazers)
 [![Release](https://img.shields.io/github/v/release/HoneyMeta/ccfingerprint?style=flat-square&color=blue)](https://github.com/HoneyMeta/ccfingerprint/releases)
 [![Node](https://img.shields.io/badge/node-%3E%3D20-339933?style=flat-square&logo=node.js&logoColor=white)](package.json)
-[![Assistants](https://img.shields.io/badge/AI%20assistants-14-8A2BE2?style=flat-square)](#-支持的-ai-助手)
+[![Assistants](https://img.shields.io/badge/AI%20助手-14%20款-8A2BE2?style=flat-square)](#-支持的-ai-助手)
 [![License](https://img.shields.io/github/license/HoneyMeta/ccfingerprint?style=flat-square)](LICENSE)
 [![Last commit](https://img.shields.io/github/last-commit/HoneyMeta/ccfingerprint?style=flat-square)](https://github.com/HoneyMeta/ccfingerprint/commits)
 
@@ -26,6 +26,10 @@
 **你是不是经常感觉 AI 模型"降智"了？怀疑实际使用的模型被偷偷替换，并非服务商所宣称的那个？**
 
 CCFingerprint 是一个 AI 模型身份指纹识别工具。它让模型作答一组探针，再由**本地脚本进行确定性评分**——不依赖模型自我声明、也不让模型自己当裁判——帮你判断 AI 助手背后的模型是否货真价实、是否被降级。
+
+<p align="center">
+  <img src="docs/assets/architecture-zh.webp" alt="CCFingerprint 工作原理：收集作答 → 本地评分 → 结论" width="100%" />
+</p>
 
 ## ✨ 亮点
 
@@ -75,11 +79,7 @@ AI 会按下面的「给 AI 的安装步骤」自动完成安装。
 
 ## 🧭 工作原理
 
-<p align="center">
-  <img src="docs/assets/architecture.webp" alt="CCFingerprint 工作原理：收集作答 → 本地评分 → 结论" width="100%" />
-</p>
-
-一句话：`ccfp init` 装好命令 → 在助手里输入 `/fingerprint` → 模型作答、生成 `ccfp-report.json` 并自己运行 `ccfp verify` → 得到鉴定结论和 `ccfp-verdict.md`，全部在一次 `/fingerprint` 里完成。
+一句话：`ccfp init` 装好命令 → 在助手里输入 `/fingerprint` → 模型作答、生成 `ccfp-report.json` 并自己运行 `ccfp verify` → 得到鉴定结论和 `ccfp-verdict.md`，全部在一次 `/fingerprint` 里完成（流程图见页首）。
 
 模型作答四类探针（提示词里**只有题目、没有答案**）：
 
