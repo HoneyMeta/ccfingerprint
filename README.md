@@ -14,7 +14,7 @@
 [![License](https://img.shields.io/github/license/HoneyMeta/ccfingerprint?style=flat-square)](LICENSE)
 [![Last commit](https://img.shields.io/github/last-commit/HoneyMeta/ccfingerprint?style=flat-square)](https://github.com/HoneyMeta/ccfingerprint/commits)
 
-**中文** · [English](README_EN.md) · 🌐 [详细介绍](https://honeymeta.com/ccfingerprint)
+**中文** · [English](README_EN.md) · 🌐 [详细介绍](https://honeymeta.com/ccfingerprint) · [Gitee 镜像](https://gitee.com/honeymeta/ccfingerprint)
 
 [安装](#-安装) · [工作原理](#-工作原理) · [检测中转站](#-直接检测-api-中转站ccfp-probe) · [降智检测](#-降智检测ccfp-iq) · [长期监控](#-批量检测与长期监控ccfp-run--ccfp-watch) · [更新日志](#-更新日志)
 
@@ -46,13 +46,17 @@ CCFingerprint 是一个 AI 模型身份指纹识别工具。它让模型作答�
 
 > **安装 https://github.com/HoneyMeta/ccfingerprint**
 
-AI 会按下面的「给 AI 的安装步骤」自动完成安装。
+AI 会按下面的「给 AI 的安装步骤」自动完成安装。国内连 GitHub 不稳定时，把地址换成 Gitee 镜像：**安装 https://gitee.com/honeymeta/ccfingerprint**（内容与 GitHub 同步）。
 
 ### 给 AI 的安装步骤
 
 1. 从 GitHub 安装命令行工具（需要 Node.js 20+ 和 git）：
    ```bash
    npm install -g github:HoneyMeta/ccfingerprint
+   ```
+   连不上 GitHub 时改从 Gitee 镜像安装：
+   ```bash
+   npm install -g git+https://gitee.com/honeymeta/ccfingerprint.git
    ```
 2. 在用户的项目根目录，按你自己是哪个助手运行 `ccfp init`（类型对照下方「支持的 AI 助手」表，英文用户加 `--lang en`）：
    ```bash
