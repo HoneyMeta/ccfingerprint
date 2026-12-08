@@ -3,7 +3,7 @@ import { loadDataset, probeSet } from './init.js';
 import { verifyReport, emitVerdict, readJsonFile } from './verify.js';
 import { appendHistory, historyRecord } from './history.js';
 
-// `ccfp probe`: send every probe straight to an OpenAI-compatible or Anthropic endpoint (one fresh
+// `ccfp probe`: send every probe straight to an OpenAI-compatible, Anthropic or Gemini endpoint (one fresh
 // request per probe, no tools), record what the API returns, then score it with the same verifier.
 
 const SYSTEM = {
@@ -14,11 +14,21 @@ const SYSTEM = {
 // Same bytes for every endpoint, so prompt-token counts are comparable between runs and endpoints.
 const CANARY = { zh: '只回复两个字母：OK', en: 'Reply with the two letters OK and nothing else.' };
 
-export function endpointUrl(protocol, baseUrl) {
+export const PROTOCOLS = ['openai', 'anthropic', 'gemini'];
+
+export function endpointUrl(protocol, baseUrl, model) {
   const base = String(baseUrl || '').replace(/\/+$/, '');
+  if (protocol === 'gemini') {
+    // native Gemini API: POST {base}/v1beta/models/{model}:generateContent
+    if (/:generateContent$/.test(base)) return base;
+    const id = String(model || '').replace(/^models\//, '');
+    if (/\/v\d+(alpha|beta)?$/.test(base)) return `${base}/models/${id}:generateContent`;
+    return `${base}/v1beta/models/${id}:generateContent`;
+  }
   const tail = protocol === 'anthropic' ? '/messages' : '/chat/completions';
   if (base.endsWith(tail)) return base;
-  if (/\/v\d+(beta)?$/.test(base)) return base + tail;
+  // …/v1, …/v1beta, …/v4 (Zhipu), …/v1beta/openai (Gemini's OpenAI-compatible endpoint)
+  if (/\/v\d+(alpha|beta)?(\/openai)?$/.test(base)) return base + tail;
   return `${base}/v1${tail}`;
 }
 
@@ -39,12 +49,44 @@ function contentText(content) {
   return '';
 }
 
+// MiniMax reports errors in a `base_resp` object (status_code 0 = success).
+export function vendorError(body) {
+  const b = body?.base_resp;
+  if (b && Number.isFinite(b.status_code) && b.status_code !== 0) {
+    return { code: b.status_code, message: `MiniMax ${b.status_code}: ${b.status_msg || 'error'}`, retry: b.status_code === 1002 };
+  }
+  return null;
+}
+
 export function parseResponse(protocol, body) {
+  if (protocol === 'gemini') {
+    const cand = body.candidates?.[0] || {};
+    const parts = cand.content?.parts || [];
+    const u = body.usageMetadata || {};
+    const thoughts = Number.isFinite(u.thoughtsTokenCount) ? u.thoughtsTokenCount : null;
+    const out = Number.isFinite(u.candidatesTokenCount) ? u.candidatesTokenCount : null;
+    const thoughtText = parts.filter((p) => p.thought).map((p) => p.text || '').join('');
+    return {
+      text: parts.filter((p) => !p.thought).map((p) => p.text || '').join(''),
+      model: body.modelVersion || null,
+      id: body.responseId || null,
+      prompt_tokens: Number.isFinite(u.promptTokenCount) ? u.promptTokenCount : null,
+      // like OpenAI's completion_tokens, include the thinking tokens
+      completion_tokens: out == null && thoughts == null ? null : (out || 0) + (thoughts || 0),
+      reasoning_field: false,
+      reasoning_tokens: thoughts,
+      reasoning_chars: thoughtText.length || null,
+      finish_reason: cand.finishReason || body.promptFeedback?.blockReason || null
+    };
+  }
   if (protocol === 'anthropic') {
     const u = body.usage || {};
     const input = [u.input_tokens, u.cache_creation_input_tokens, u.cache_read_input_tokens].filter(Number.isFinite);
-    const thinking = (body.content || []).filter((b) => b.type === 'thinking').map((b) => b.thinking || '').join('');
+    const blocks = (body.content || []).filter((b) => b.type === 'thinking' || b.type === 'redacted_thinking');
+    const thinking = blocks.map((b) => b.thinking || '').join('');
     return {
+      // newer Claude models (and MiniMax) may return thinking blocks that carry only a signature
+      reasoning_blocks: blocks.length || null,
       text: (body.content || []).filter((b) => b.type === 'text').map((b) => b.text).join(''),
       model: body.model || null,
       id: body.id || null,
@@ -76,6 +118,15 @@ export function parseResponse(protocol, body) {
 
 // `extra`: additional request fields (e.g. reasoning_effort, thinking) used by `ccfp iq`.
 function requestBody(protocol, { model, system, prompt, maxTokens, temperature, extra }) {
+  if (protocol === 'gemini') {
+    const { generationConfig: extraGen, ...rest } = extra || {};
+    const generationConfig = { ...(extraGen || {}) };
+    if (maxTokens) generationConfig.maxOutputTokens = maxTokens;
+    if (temperature != null) generationConfig.temperature = temperature;
+    const body = { systemInstruction: { parts: [{ text: system }] }, contents: [{ role: 'user', parts: [{ text: prompt }] }], ...rest };
+    if (Object.keys(generationConfig).length) body.generationConfig = generationConfig;
+    return body;
+  }
   if (protocol === 'anthropic') {
     const body = { model, max_tokens: maxTokens || 2048, system, messages: [{ role: 'user', content: prompt }] };
     if (temperature != null) body.temperature = temperature;
@@ -89,7 +140,9 @@ function requestBody(protocol, { model, system, prompt, maxTokens, temperature, 
 
 function headers(protocol, apiKey) {
   const h = { 'content-type': 'application/json' };
-  if (protocol === 'anthropic') {
+  if (protocol === 'gemini') {
+    h['x-goog-api-key'] = apiKey;
+  } else if (protocol === 'anthropic') {
     h['x-api-key'] = apiKey;
     h['anthropic-version'] = '2023-06-01';
   } else {
@@ -119,7 +172,14 @@ export async function callModel(opts) {
         if (res.status === 429 || res.status >= 500) continue;
         break;
       }
-      const parsed = parseResponse(protocol, JSON.parse(text));
+      const json = JSON.parse(text);
+      const vendor = vendorError(json);
+      if (vendor) {
+        lastError = vendor.message;
+        if (vendor.retry) continue;
+        break;
+      }
+      const parsed = parseResponse(protocol, json);
       const { text: answer, think } = cleanAnswer(parsed.text);
       return { answer, meta: { ...parsed, text: undefined, think, latency_ms: Date.now() - started } };
     } catch (e) {
@@ -149,7 +209,7 @@ export async function runProbe(options) {
   } = options;
   const dataset = loadDataset();
   const set = probeSet(dataset, quick ? 'quick' : 'full');
-  const url = endpointUrl(protocol, baseUrl);
+  const url = endpointUrl(protocol, baseUrl, model);
   const system = SYSTEM[lang] || SYSTEM.en;
   const call = (prompt) => callModel({ protocol, url, apiKey, model, system, prompt, maxTokens, temperature, timeoutMs, retries, fetchImpl });
   const prompt = (q) => q[`prompt_${lang}`] || q.prompt_en;
@@ -209,14 +269,15 @@ export function probeParams(options, env = process.env) {
   const lang = options.lang || 'zh';
   const en = lang === 'en';
   const protocol = String(options.api || 'openai').toLowerCase();
-  if (!['openai', 'anthropic'].includes(protocol)) {
-    return { error: en ? 'Error: --api must be openai or anthropic' : '错误: --api 只能是 openai 或 anthropic' };
+  if (!PROTOCOLS.includes(protocol)) {
+    return { error: en ? 'Error: --api must be openai, anthropic or gemini' : '错误: --api 只能是 openai、anthropic 或 gemini' };
   }
   if (!options.baseUrl || !options.model) {
     return { error: en ? 'Error: --base-url and --model are required' : '错误: 必须提供 --base-url 和 --model' };
   }
   const keyEnv = options.apiKeyEnv || 'CCFP_API_KEY';
-  const apiKey = env[keyEnv] || (protocol === 'anthropic' ? env.ANTHROPIC_API_KEY : env.OPENAI_API_KEY);
+  const fallback = { openai: ['OPENAI_API_KEY'], anthropic: ['ANTHROPIC_API_KEY'], gemini: ['GEMINI_API_KEY', 'GOOGLE_API_KEY'] }[protocol];
+  const apiKey = env[keyEnv] || fallback.map((k) => env[k]).find(Boolean);
   if (!apiKey) {
     return {
       error: en

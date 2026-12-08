@@ -22,9 +22,9 @@ context behind an API relay: one command tells you.</p>
 </div>
 
 > [!TIP]
-> **New in v2.6: `ccfp iq`, a dedicated downgrade check.** It catches a smaller model behind the same name,
-> reasoning effort turned down or off, a truncated long context, a capped output, and requests split onto channels
-> that add a hidden prompt. [Read more →](#-downgrade-check-ccfp-iq)
+> **New in v2.7: the models of late 2026.** Gemini 4 (Carbon / Neon / Hydrogen / Argon), GPT-6.2, MiniMax M4,
+> Qwen4-Max, GLM-5.4 and Mistral Large 4 are recognised; `--api gemini` talks to Google's native API; MiniMax's own
+> endpoints no longer trigger false relay notes; `ccfp models` shows the identity table. [Read more →](#-changelog)
 
 **Ever feel like your AI assistant suddenly got "dumber"? Suspect the model was secretly swapped and isn't actually what the provider claims?**
 
@@ -115,9 +115,18 @@ ccfp probe --base-url https://relay.example.com/v1 --model claude-opus-5-5 --lan
 
 # Anthropic Messages endpoint, quick mode, 3 runs to catch rotating routing
 ccfp probe --api anthropic --base-url https://relay.example.com --model claude-opus-5-5 --quick --runs 3 --lang en
+
+# Google Gemini, native API (key from GEMINI_API_KEY or CCFP_API_KEY)
+ccfp probe --api gemini --base-url https://generativelanguage.googleapis.com --model gemini-4-carbon --lang en
+
+# MiniMax, OpenAI-compatible or Anthropic-compatible endpoint
+ccfp probe --base-url https://api.minimax.io/v1 --model MiniMax-M4 --lang en
+ccfp probe --api anthropic --base-url https://api.minimax.io/anthropic --model MiniMax-M4 --lang en
 ```
 
-`--base-url` may end in `/v1` or be just the host. The raw report goes to `ccfp-report.json` (change it with `--report`) and the verdict to `ccfp-verdict.md`.
+`--base-url` may end in `/v1` (or `/v4`, `/v1beta/openai`) or be just the host. Not sure whether ccfp knows a
+model? `ccfp models <id>` shows how the id resolves: release month, knowledge cutoff, the events it must know and the
+response-id format of the vendor's own API. The raw report goes to `ccfp-report.json` (change it with `--report`) and the verdict to `ccfp-verdict.md`.
 
 **Compare with the official API (most reliable).** Run once with an official key and save it as the baseline, then test the relay with the same options:
 
@@ -143,7 +152,8 @@ ccfp compare relay-a.json relay-b.json relay-c.json --baseline official.json --l
 | Constant +N tokens vs the official baseline | The relay injects a hidden system prompt or rewrites requests |
 | Varying difference vs the official baseline | Different tokenizer: almost certainly a different model |
 | `<think>` tags under a Claude / GPT / Gemini name | Typical output of DeepSeek / Qwen-style open models |
-| Anthropic endpoint returns ids other than `msg_…` | The relay converts another protocol into Messages format (shown as a note, no penalty) |
+| Response ids not in the vendor's own format (`msg_…` for Claude on the Messages API, 32 hex digits for MiniMax) | The relay converts another protocol (shown as a note, no penalty) |
+| A `model` field the vendor officially routes to (e.g. Gemini 4 Argon → Gemini 4 Carbon) | Not a swap; shown as a note |
 
 One request per probe: about 31 for the full set, 17 with `--quick`, plus 3 tiny canary requests (`--canary 0` turns them off). `--runs N` multiplies the request count by N.
 
@@ -169,7 +179,7 @@ A "downgrade" is usually one of the following, and each has a signal `ccfp iq` m
 
 - **Strongest against the official API**: run the same `--seed` on the official endpoint and on the relay, then `--baseline` compares score, hard-task pass rate, reasoning tokens, long context and output speed. Without a baseline, absolute judgments are made only for frontier model names (GPT-5 and later, o-series, Claude, Gemini 2.5 Pro / 3, Grok 4, DeepSeek, Qwen 3 …); light models (mini, nano, flash, haiku …) are only recorded.
 - **Size**: `--level quick` 12 tasks, `standard` 23 (default), `full` 46, plus one long-context request (`--context 0` to skip, `--context 128k` to change the size).
-- **Reasoning settings**: `--reasoning-effort high` (OpenAI protocol, sends `reasoning_effort`), `--thinking-budget 8000` (Anthropic protocol, extended thinking). Otherwise the endpoint's defaults apply.
+- **Reasoning settings**: `--reasoning-effort high` works on every protocol: `reasoning_effort` (OpenAI-compatible: OpenAI, MiniMax, Qwen …), `output_config.effort` plus adaptive thinking (Anthropic; Claude 4.7+ accepts only this), `thinkingLevel` (`--api gemini`). `--thinking-budget 8000` is for older Claude models and Gemini 2.5 only. Otherwise the endpoint's defaults apply.
 - **Chat apps** (e.g. the ChatGPT web app): `ccfp iq --sheet` writes the sheet and prints the seed; paste it, save the whole reply, then `ccfp iq --grade reply.txt --seed <seed> --model <the model you picked>`. Without token data only accuracy is scored; ask it not to use code tools.
 - Output: `ccfp-iq.json` (raw; re-score with `--from`), `ccfp-iq.md`, optional `--html` / `--json`; `--fail-under 70` and `--fail-on-downgrade` for CI.
 - A single run has sampling noise; one or two tasks prove nothing. The **strong** findings are the hard evidence.
@@ -244,6 +254,7 @@ Exit codes: `0` ok; `1` bad arguments or files; `2` confidence below `--fail-und
 | `ccfp history [file]` | Show the history and what changed between runs |
 | `ccfp iq --base-url <url> --model <id>` | Downgrade check (options: `ccfp iq --help` and above) |
 | `ccfp iq --sheet` / `--grade <reply>` | Downgrade check for chat apps: write a sheet / grade the reply |
+| `ccfp models [id]` | List the model identity table, or show how one model id resolves |
 
 <details>
 <summary><b>All options</b></summary>
@@ -299,12 +310,36 @@ Skill files set `disable-model-invocation: true`, so the probe only runs when yo
 
 ## 🆕 Changelog
 
-### v2.6
+### v2.7
+
+- **Identity table to December 2026**: Gemini 4 Carbon / Neon / Hydrogen / Argon, GPT-6.2 (Astra / Sol), MiniMax M4,
+  Qwen4-Max, GLM-5.4, Mistral Large 4 and the `deepseek-flash` alias. Corrected release months for Gemini 4 (2026-10)
+  and DeepSeek V4.1 (2026-09); Grok 4.7's published cutoff (2026-05).
+- **`--api gemini`**: Google's native `generateContent` API (`x-goog-api-key`, thinking tokens from `usageMetadata`,
+  `modelVersion` as the returned model). The OpenAI-compatible base `…/v1beta/openai` is now handled too.
+- **MiniMax**: the 32-hex response ids and `reasoning_content` of MiniMax's own endpoints no longer raise relay notes
+  (a MiniMax model behind `msg_…` or `chatcmpl-…` ids still does); `base_resp` errors are reported instead of being
+  scored as empty answers.
+- **`ccfp iq --reasoning-effort` on every protocol**: Anthropic `output_config.effort` with adaptive thinking (Claude
+  4.7 and later reject a fixed `--thinking-budget`; ccfp now says so before sending anything), Gemini `thinkingLevel`.
+  Gemini 3 / 4 count as reasoning models; Claude's signature-only thinking blocks count as reasoning seen.
+- **Fix**: `ccfp iq` treated every Gemini and MiniMax model as a light model ("gemini" and "minimax" contain "mini"),
+  so it never applied the frontier-model expectations to them.
+- **Official redirects are not swaps**: a `model` field the vendor routes the requested id to (`routes_to` in the
+  dataset, e.g. Gemini 3.7 → 3.8) is shown as a note.
+- **`ccfp models [id]`**: the identity table, or how one id resolves.
+- Dataset 2.7.0 with four new knowledge probes (Sep–Nov 2026). Baselines and history recorded with an older dataset
+  are not comparable: record new ones.
+
+<details>
+<summary><b>v2.6: <code>ccfp iq</code>, a dedicated downgrade check</b></summary>
 
 - **`ccfp iq`: a dedicated downgrade check.** `probe` asks "is this the model it claims to be?"; `iq` asks "is it running at full strength right now?". It catches a smaller model behind the same name, reasoning effort turned down or off, a truncated long context, a capped output, and requests split onto channels that add a hidden prompt. See [Downgrade check](#-downgrade-check-ccfp-iq).
 - **Works for chat apps too**: `ccfp iq --sheet` writes a task sheet to paste into the ChatGPT web app (or any app without an API); `--grade` scores the reply.
 - `"iq": true` in a `ccfp run` / `ccfp watch` config checks every endpoint on a schedule, keeps `iq-history.jsonl`, and flags an endpoint that got worse.
 - Fix [#2](https://github.com/HoneyMeta/ccfingerprint/issues/2) (v2.5.1): the `agents/openai.yaml` written by `ccfp init --ai codex` made Codex hide the skill.
+
+</details>
 
 <details>
 <summary><b>v2.5: many endpoints at once, long-term monitoring, HTML reports</b></summary>
@@ -348,7 +383,7 @@ Full history: [CHANGELOG.md](CHANGELOG.md).
 Everything lives in `src/dataset.json`:
 
 - `knowledge` — dated probes (`date` + `check`); use `{"month": "YYYY-MM"}` for "when was X released" questions.
-- `identities` — model-ID patterns with their release month and, when published, the official knowledge cutoff. Leave `cutoff` out when the vendor has not published one; the check then counts back from the release month.
+- `identities` — model-ID patterns with their release month and, when published, the official knowledge cutoff. Leave `cutoff` out when the vendor has not published one; the check then counts back from the release month. `routes_to` lists models the vendor officially serves under that id. The first matching pattern wins, so put specific ids above their family's generic entry; `ccfp models <id>` shows the match.
 - `"quick": true` on a probe puts it in the quick probe set.
 
 As model cutoffs advance, add new anchors and identities — no code changes needed. Answer keys are used only by `ccfp verify` and never rendered into the prompt the model sees.

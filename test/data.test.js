@@ -62,6 +62,11 @@ describe('dataset integrity', () => {
     }
   });
 
+  it('routes_to names models that exist in the table', () => {
+    const labels = new Set(dataset.identities.map((it) => it.label));
+    for (const it of dataset.identities) for (const to of it.routes_to || []) assert.ok(labels.has(to), `${it.label} → ${to}`);
+  });
+
   it('the generated prompt never leaks answer keys', () => {
     // capability `any` lists are the answer options the prompt itself offers (knight/knave), so only
     // knowledge keywords, longer exact answers and multi-digit numbers count as secrets

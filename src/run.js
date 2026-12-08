@@ -6,7 +6,7 @@ import { verifyReport, verdictJson, renderVerdict } from './verify.js';
 import { compareReports, renderCompare } from './compare.js';
 import { appendHistory, historyRecord } from './history.js';
 import { renderHtml } from './html.js';
-import { runIq, scoreIq, renderIq, iqJson, iqHistoryRecord, appendIqHistory, randomSeed, IQ_LEVELS } from './iq.js';
+import { runIq, scoreIq, renderIq, iqJson, iqHistoryRecord, appendIqHistory, randomSeed, IQ_LEVELS, requestExtras } from './iq.js';
 
 // `ccfp run --config ccfp.config.json`: probe several endpoints in one go (optionally against an
 // official endpoint probed in the same run), write one report per endpoint plus a comparison,
@@ -120,8 +120,18 @@ export async function runOnce(raw, { configDir = '.', env = process.env, fetchIm
     }
     log(`  ${v.confidence}/100 ${v.level}${drift.length ? ` · ⚠ ${drift.map((d) => d.kind).join(', ')}` : ''}`);
     const entry = { name: ep.name, file: `${base}.json`, report, verdict: v, drift };
+    const o = ep.iq && typeof ep.iq === 'object' ? normalizeKeys(ep.iq) : {};
+    let iqError = null;
     if (ep.iq) {
-      const o = typeof ep.iq === 'object' ? normalizeKeys(ep.iq) : {};
+      try {
+        requestExtras(params.protocol, { reasoningEffort: o.reasoningEffort, thinkingBudget: o.thinkingBudget, model: params.model });
+      } catch (e) {
+        iqError = e.message;
+        entry.iqError = iqError;
+        log(`  iq skipped: ${iqError}`);
+      }
+    }
+    if (ep.iq && !iqError) {
       const iqReport = await runIq({
         ...params,
         timeoutMs: (Number(o.timeout) || Math.max(300, params.timeoutMs / 1000)) * 1000,

@@ -8,6 +8,7 @@ import { compare } from '../src/compare.js';
 import { run } from '../src/run.js';
 import { history } from '../src/history.js';
 import { iq } from '../src/iq.js';
+import { models } from '../src/models.js';
 import { readFileSync } from 'fs';
 import { fileURLToPath } from 'url';
 import { dirname, join } from 'path';
@@ -53,11 +54,11 @@ verdictOptions(program
 
 verdictOptions(program
   .command('probe')
-  .description('Probe an API endpoint directly (OpenAI-compatible or Anthropic) / 直接探测 API 端点')
+  .description('Probe an API endpoint directly (OpenAI-compatible, Anthropic or Gemini) / 直接探测 API 端点')
   .requiredOption('--base-url <url>', 'Endpoint base URL, e.g. https://relay.example.com/v1')
   .requiredOption('--model <id>', 'Model ID to request, e.g. claude-opus-5-5')
-  .option('--api <protocol>', 'openai (/v1/chat/completions) or anthropic (/v1/messages)', 'openai')
-  .option('--api-key-env <name>', 'Environment variable holding the API key', 'CCFP_API_KEY')
+  .option('--api <protocol>', 'openai (/v1/chat/completions), anthropic (/v1/messages) or gemini (native generateContent)', 'openai')
+  .option('--api-key-env <name>', 'Environment variable holding the API key (fallback: OPENAI_API_KEY / ANTHROPIC_API_KEY / GEMINI_API_KEY)', 'CCFP_API_KEY')
   .option('--quick', 'Quick probe set: about half the requests / 快速模式，请求数约减半', false)
   .option('--runs <n>', 'Repeat the probe set n times to catch rotating routing / 重复 n 轮以发现轮换路由', '1')
   .option('--canary <n>', 'Identical tiny requests used to check prompt-token stability (0 = off)', '3')
@@ -77,15 +78,15 @@ program
   .description('Downgrade check (降智检测): fresh reasoning tasks, reasoning tokens, long context, output cap / 检测模型是否被降智')
   .option('--base-url <url>', 'Endpoint base URL, e.g. https://api.openai.com/v1')
   .option('--model <id>', 'Model ID to request (with --grade: the model you picked in the chat app)')
-  .option('--api <protocol>', 'openai (/v1/chat/completions) or anthropic (/v1/messages)', 'openai')
-  .option('--api-key-env <name>', 'Environment variable holding the API key', 'CCFP_API_KEY')
+  .option('--api <protocol>', 'openai (/v1/chat/completions), anthropic (/v1/messages) or gemini (native generateContent)', 'openai')
+  .option('--api-key-env <name>', 'Environment variable holding the API key (fallback: OPENAI_API_KEY / ANTHROPIC_API_KEY / GEMINI_API_KEY)', 'CCFP_API_KEY')
   .option('--level <set>', 'quick (12 tasks) | standard (23) | full (46); sheets default to quick')
   .option('--seed <n>', 'Task seed; use the same seed on the official API for a comparable baseline / 题目种子')
   .option('--rounds <n>', 'Repeat the task set n times to catch intermittent downgrades / 重复 n 轮', '1')
   .option('--context <tokens>', 'Needle-in-a-haystack prompt size, e.g. 32k or 128k; 0 = off (default by level: 8k / 32k / 100k)')
   .option('--long-output', 'Also check that a ~5k-token output is not cut short / 检查长输出是否被截断', false)
-  .option('--reasoning-effort <level>', 'Send reasoning_effort (openai protocol), e.g. high')
-  .option('--thinking-budget <tokens>', 'Enable extended thinking with this budget (anthropic protocol)')
+  .option('--reasoning-effort <level>', 'Reasoning effort, e.g. high: reasoning_effort (openai), output_config.effort + adaptive thinking (anthropic), thinkingLevel (gemini)')
+  .option('--thinking-budget <tokens>', 'Fixed thinking budget: older Claude models (before 4.7) and Gemini 2.5 only')
   .option('--concurrency <n>', 'Parallel requests', '4')
   .option('--max-tokens <n>', 'max_tokens per request (anthropic default 8000; openai: not sent)')
   .option('--timeout <seconds>', 'Per-request timeout', '300')
@@ -104,6 +105,15 @@ program
   .option('--html <path>', 'Also save a shareable HTML report / 另存 HTML 报告')
   .action(async (options) => {
     await iq(options);
+  });
+
+program
+  .command('models [id]')
+  .description('List the model identity table, or show how a model id resolves / 查看模型身份表，或某个模型 ID 的识别结果')
+  .option('--lang <language>', 'Language (zh, en)', 'zh')
+  .option('--json', 'Print JSON instead of Markdown', false)
+  .action((id, options) => {
+    models(id, options);
   });
 
 program

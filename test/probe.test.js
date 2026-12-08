@@ -47,18 +47,38 @@ function startRelay(pickBackend) {
       const j = JSON.parse(body);
       seen.push({ url: req.url, headers: req.headers, body: j });
       const anthropic = req.url.endsWith('/v1/messages');
-      const user = j.messages[j.messages.length - 1].content;
-      const system = anthropic ? j.system : j.messages[0].content;
+      const gemini = req.url.includes(':generateContent');
+      const user = gemini ? j.contents[j.contents.length - 1].parts[0].text : j.messages[j.messages.length - 1].content;
+      const system = gemini ? j.systemInstruction.parts[0].text : anthropic ? j.system : j.messages[0].content;
       const b = pickBackend(n++, user);
       const id = promptToId.get(user);
       let text = /OK/.test(user) && !id ? 'OK' : (b.answers[id] ?? "I don't know");
       if (b.think) text = `<think>let me think</think>${text}`;
       const promptTokens = Math.ceil((system.length + user.length) / b.divisor) + (b.offset || 0);
-      const model = b.model ?? j.model;
+      const model = b.model ?? (gemini ? req.url.match(/models\/([^:]+):/)[1] : j.model);
+      const hex = (k) => k.toString(16).padStart(32, '0');
       res.setHeader('content-type', 'application/json');
+      if (b.baseResp) {
+        res.end(JSON.stringify({ id: hex(n), choices: null, base_resp: b.baseResp }));
+        return;
+      }
+      if (gemini) {
+        res.end(JSON.stringify({
+          candidates: [{ content: { role: 'model', parts: [{ text: 'thinking it over', thought: true }, { text }] }, finishReason: 'STOP' }],
+          usageMetadata: { promptTokenCount: promptTokens, candidatesTokenCount: 5, thoughtsTokenCount: 12 },
+          modelVersion: model,
+          responseId: `resp${n}`
+        }));
+        return;
+      }
+      const msgId = b.hexIds ? hex(n) : b.foreignIds ? `chatcmpl-${n}` : `msg_${n}`;
       res.end(JSON.stringify(anthropic
-        ? { id: b.foreignIds ? `chatcmpl-${n}` : `msg_${n}`, type: 'message', model, content: [{ type: 'text', text }], usage: { input_tokens: promptTokens, output_tokens: 5 } }
-        : { id: `chatcmpl-${n}`, model, choices: [{ message: { role: 'assistant', content: text } }], usage: { prompt_tokens: promptTokens, completion_tokens: 5 } }));
+        ? { id: msgId, type: 'message', model, content: [{ type: 'text', text }], usage: { input_tokens: promptTokens, output_tokens: 5 } }
+        : {
+            id: b.hexIds ? hex(n) : `chatcmpl-${n}`, model,
+            choices: [{ message: { role: 'assistant', content: text, ...(b.reasoningContent ? { reasoning_content: 'thinking' } : {}) } }],
+            usage: { prompt_tokens: promptTokens, completion_tokens: 5 }
+          }));
     });
   });
   return new Promise((resolve) => server.listen(0, '127.0.0.1', () => resolve({ server, seen, url: `http://127.0.0.1:${server.address().port}` })));
@@ -83,6 +103,36 @@ describe('probe helpers', () => {
     assert.strictEqual(endpointUrl('openai', 'https://x.com/v1/chat/completions'), 'https://x.com/v1/chat/completions');
     assert.strictEqual(endpointUrl('anthropic', 'https://x.com/api'), 'https://x.com/api/v1/messages');
     assert.strictEqual(endpointUrl('anthropic', 'https://x.com/v1'), 'https://x.com/v1/messages');
+    // MiniMax's Anthropic-compatible base, Zhipu's /v4, Gemini's OpenAI-compatible base
+    assert.strictEqual(endpointUrl('anthropic', 'https://api.minimax.io/anthropic'), 'https://api.minimax.io/anthropic/v1/messages');
+    assert.strictEqual(endpointUrl('openai', 'https://open.bigmodel.cn/api/paas/v4'), 'https://open.bigmodel.cn/api/paas/v4/chat/completions');
+    assert.strictEqual(endpointUrl('openai', 'https://generativelanguage.googleapis.com/v1beta/openai/'), 'https://generativelanguage.googleapis.com/v1beta/openai/chat/completions');
+  });
+  it('builds native Gemini URLs', () => {
+    const g = 'https://generativelanguage.googleapis.com';
+    assert.strictEqual(endpointUrl('gemini', g, 'gemini-4-carbon'), `${g}/v1beta/models/gemini-4-carbon:generateContent`);
+    assert.strictEqual(endpointUrl('gemini', `${g}/v1beta/`, 'models/gemini-4-carbon'), `${g}/v1beta/models/gemini-4-carbon:generateContent`);
+    assert.strictEqual(endpointUrl('gemini', `${g}/v1beta/models/x:generateContent`, 'y'), `${g}/v1beta/models/x:generateContent`);
+  });
+  it('parses Gemini responses: thought parts, thinking tokens, model version', () => {
+    const p = parseResponse('gemini', {
+      candidates: [{ content: { parts: [{ text: 'hmm', thought: true }, { text: '654' }] }, finishReason: 'STOP' }],
+      usageMetadata: { promptTokenCount: 40, candidatesTokenCount: 3, thoughtsTokenCount: 200 },
+      modelVersion: 'gemini-4-carbon', responseId: 'abc'
+    });
+    assert.strictEqual(p.text, '654');
+    assert.strictEqual(p.prompt_tokens, 40);
+    assert.strictEqual(p.completion_tokens, 203);
+    assert.strictEqual(p.reasoning_tokens, 200);
+    assert.strictEqual(p.reasoning_chars, 3);
+    assert.strictEqual(p.model, 'gemini-4-carbon');
+    assert.strictEqual(p.finish_reason, 'STOP');
+    assert.strictEqual(parseResponse('gemini', { promptFeedback: { blockReason: 'SAFETY' } }).finish_reason, 'SAFETY');
+  });
+  it('counts signature-only thinking blocks on the Messages protocol', () => {
+    const p = parseResponse('anthropic', { content: [{ type: 'thinking', thinking: '', signature: 'x' }, { type: 'text', text: '1' }], usage: { input_tokens: 1, output_tokens: 1 } });
+    assert.strictEqual(p.reasoning_blocks, 1);
+    assert.strictEqual(p.reasoning_chars, null);
   });
   it('strips <think> blocks but remembers them', () => {
     assert.deepStrictEqual(cleanAnswer('<think>a\nb</think> 654'), { text: '654', think: true });
@@ -124,6 +174,49 @@ describe('ccfp probe against a mock relay', () => {
     const { report } = await probeWith({ ...genuine, foreignIds: true }, { protocol: 'anthropic', quick: true });
     const v = verifyReport(report, dataset);
     assert.ok(v.api.notes.some((n) => n.includes('msg_')));
+  });
+
+  it('speaks the native Gemini protocol', async () => {
+    const { report, seen } = await probeWith({ ...genuine, answers: { ...GOOD, model_id: 'gemini-4-carbon', provider: 'Google' } }, { protocol: 'gemini', model: 'gemini-4-carbon', quick: true });
+    assert.strictEqual(seen[0].url, '/v1beta/models/gemini-4-carbon:generateContent');
+    assert.strictEqual(seen[0].headers['x-goog-api-key'], 'sk-test');
+    assert.strictEqual(seen[0].headers.authorization, undefined);
+    assert.ok(seen[0].body.systemInstruction.parts[0].text.length > 0);
+    const calls = Object.values(report.runs[0].meta);
+    assert.ok(calls.every((c) => c.reasoning_tokens === 12 && c.model === 'gemini-4-carbon'));
+    const v = verifyReport(report, dataset);
+    assert.strictEqual(v.api.modelMismatch, false);
+    assert.strictEqual(v.api.thinkLeak, false);
+  });
+
+  it('MiniMax: its own hex ids and reasoning_content raise no relay notes', async () => {
+    const mm = { ...genuine, hexIds: true, reasoningContent: true };
+    for (const protocol of ['openai', 'anthropic']) {
+      const { report } = await probeWith(mm, { protocol, model: 'MiniMax-M4', quick: true });
+      const v = verifyReport(report, dataset);
+      assert.deepStrictEqual(v.api.notes, [], `${protocol}: ${v.api.notes.join('\n')}`);
+    }
+    // a MiniMax model behind msg_ / chatcmpl ids is a converted protocol
+    const { report } = await probeWith({ ...genuine, foreignIds: true }, { protocol: 'anthropic', model: 'MiniMax-M4', quick: true });
+    assert.ok(verifyReport(report, dataset).api.notes.some((n) => n.includes('32-hex')));
+    // reasoning_content on a Claude model is still noted
+    const claude = await probeWith({ ...genuine, reasoningContent: true }, { quick: true });
+    assert.ok(verifyReport(claude.report, dataset).api.notes.some((n) => n.includes('reasoning_content')));
+  });
+
+  it('MiniMax base_resp errors are reported, not scored as empty answers', async () => {
+    const { report } = await probeWith({ ...genuine, baseResp: { status_code: 1004, status_msg: 'authorization failed' } }, { model: 'MiniMax-M4', quick: true, canary: 0 });
+    const errors = Object.values(report.runs[0].meta).map((c) => c.error);
+    assert.ok(errors.every((e) => /MiniMax 1004: authorization failed/.test(e)), errors[0]);
+  });
+
+  it('an officially routed model id is a note, not a swap', async () => {
+    const { report } = await probeWith({ ...genuine, model: 'gemini-4-carbon' }, { model: 'gemini-4-argon', quick: true });
+    const v = verifyReport(report, dataset);
+    assert.strictEqual(v.api.modelMismatch, false);
+    assert.ok(v.api.notes.some((n) => n.includes('Gemini 4 Argon')));
+    const swapped = verifyReport((await probeWith({ ...genuine, model: 'gemini-3.8-flash' }, { model: 'gemini-4-argon', quick: true })).report, dataset);
+    assert.strictEqual(swapped.api.modelMismatch, true);
   });
 
   it('quick mode sends about half the requests and still scores', async () => {

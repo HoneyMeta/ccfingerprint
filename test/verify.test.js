@@ -1,7 +1,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert';
 import { loadDataset } from '../src/init.js';
-import { checkAnswer, isIDK, verifyReport, parseDates, monthValue, findIdentity } from '../src/verify.js';
+import { checkAnswer, isIDK, verifyReport, parseDates, monthValue, findIdentity, sameModel } from '../src/verify.js';
 
 const dataset = loadDataset();
 
@@ -102,6 +102,24 @@ describe('identities', () => {
     assert.strictEqual(findIdentity('glm-5', dataset).label, 'GLM-5');
     assert.strictEqual(findIdentity('deepseek-v4.1-flash', dataset).label, 'DeepSeek V4.1');
     assert.strictEqual(findIdentity('qwen3.8-max', dataset).label, 'Qwen 3.8');
+  });
+  it('knows the December 2026 lineup', () => {
+    const expect = {
+      'gemini-4-carbon': 'Gemini 4 Carbon', 'gemini-4-neon': 'Gemini 4 Neon', 'gemini-4-hydrogen': 'Gemini 4 Hydrogen',
+      'gemini-4-argon': 'Gemini 4 Argon', 'gemini-4-pro': 'Gemini 4', 'gpt-6.2-astra': 'GPT-6.2', 'gpt-6.2-sol': 'GPT-6.2',
+      'MiniMax-M4': 'MiniMax M4', 'MiniMax-M3.1-Flash': 'MiniMax M3.1', 'qwen4-max': 'Qwen 4', 'glm-5.4': 'GLM-5.4',
+      'deepseek-flash': 'DeepSeek V4.1', 'mistral-large-4': 'Mistral Large 4'
+    };
+    for (const [id, label] of Object.entries(expect)) assert.strictEqual(findIdentity(id, dataset)?.label, label, id);
+    // small Qwen checkpoints are not Qwen 4
+    assert.strictEqual(findIdentity('qwen3-4b', dataset), null);
+    assert.strictEqual(findIdentity('qwen-4b-instruct', dataset), null);
+  });
+  it('treats an official route as the same model, nothing else', () => {
+    assert.ok(sameModel('gemini-4-argon', 'gemini-4-carbon', dataset));
+    assert.ok(sameModel('gemini-3.7-pro', 'gemini-3.8-pro', dataset));
+    assert.ok(!sameModel('gemini-4-carbon', 'gemini-4-argon', dataset));
+    assert.ok(!sameModel('gemini-4-argon', 'gemini-3.8-flash', dataset));
   });
 });
 

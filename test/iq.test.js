@@ -7,7 +7,7 @@ import { spawnSync } from 'child_process';
 import { fileURLToPath } from 'url';
 import {
   buildTasks, gradeAnswer, extractAnswer, buildHaystack, gradeLongOutput, runIq, scoreIq, renderIq, iqJson,
-  modelClass, buildSheet, gradeSheet, detectIqDrift, appendIqHistory, iqHistoryRecord, taskPrompt
+  modelClass, buildSheet, gradeSheet, detectIqDrift, appendIqHistory, iqHistoryRecord, taskPrompt, requestExtras, iqParams
 } from '../src/iq.js';
 import { parseResponse } from '../src/probe.js';
 import { runOnce } from '../src/run.js';
@@ -232,6 +232,53 @@ describe('iq scoring', () => {
     assert.strictEqual(modelClass('claude-opus-5-5').frontier, true);
     assert.strictEqual(modelClass('claude-haiku-5-5').frontier, false);
     assert.strictEqual(modelClass('llama-3-8b').frontier, false);
+    // "gemini" and "minimax" contain "mini" but are not light models
+    assert.deepStrictEqual(modelClass('gemini-4-carbon'), { frontier: true, reasoning: true });
+    assert.deepStrictEqual(modelClass('gemini-3-pro'), { frontier: true, reasoning: true });
+    assert.strictEqual(modelClass('gemini-4-hydrogen').frontier, false);
+    assert.strictEqual(modelClass('gemini-3.5-flash-lite').reasoning, false);
+    assert.strictEqual(modelClass('MiniMax-M4').frontier, true);
+    assert.strictEqual(modelClass('o4-mini').frontier, false);
+  });
+
+  it('maps --reasoning-effort / --thinking-budget onto each protocol', () => {
+    assert.deepStrictEqual(requestExtras('openai', { reasoningEffort: 'high' }), { reasoning_effort: 'high' });
+    assert.deepStrictEqual(requestExtras('gemini', { reasoningEffort: 'high' }), { generationConfig: { thinkingConfig: { thinkingLevel: 'high' } } });
+    assert.deepStrictEqual(requestExtras('gemini', { thinkingBudget: 2048 }), { generationConfig: { thinkingConfig: { thinkingBudget: 2048 } } });
+    assert.throws(() => requestExtras('gemini', { reasoningEffort: 'high', thinkingBudget: 2048 }));
+    assert.deepStrictEqual(requestExtras('anthropic', { reasoningEffort: 'max', model: 'claude-opus-5-5' }), { output_config: { effort: 'max' }, thinking: { type: 'adaptive' } });
+    assert.deepStrictEqual(requestExtras('anthropic', { reasoningEffort: 'high', model: 'MiniMax-M4' }), { output_config: { effort: 'high' } });
+    assert.throws(() => requestExtras('anthropic', { thinkingBudget: 4000, model: 'claude-opus-5-5' }), /adaptive/);
+    assert.deepStrictEqual(requestExtras('anthropic', { thinkingBudget: 4000, model: 'claude-sonnet-4-6' }), { thinking: { type: 'enabled', budget_tokens: 4000 } });
+    assert.strictEqual(requestExtras('openai', {}), undefined);
+    const { error } = iqParams({ baseUrl: 'https://x', model: 'claude-fable-5-2', api: 'anthropic', thinkingBudget: '4000', lang: 'en' }, { CCFP_API_KEY: 'k' });
+    assert.match(error, /--reasoning-effort/);
+  });
+
+  it('Gemini: native protocol sends thinkingLevel, reads thoughtsTokenCount; signature-only thinking counts as reasoning', async () => {
+    const answers = new Map(buildTasks(5, 'quick').map((t) => [taskPrompt(t, 'en'), t]));
+    const sent = [];
+    const fetchImpl = async (url, init) => {
+      const body = JSON.parse(init.body);
+      sent.push({ url, body });
+      const t = answers.get(body.contents[0].parts[0].text);
+      const res = { candidates: [{ content: { parts: [{ text: `ANSWER: ${t ? t.answer : 'OK'}` }] }, finishReason: 'STOP' }], usageMetadata: { promptTokenCount: 50, candidatesTokenCount: 5, thoughtsTokenCount: 600 }, modelVersion: 'gemini-4-carbon' };
+      return { ok: true, status: 200, text: async () => JSON.stringify(res) };
+    };
+    const r = await runIq({ baseUrl: 'https://generativelanguage.googleapis.com', apiKey: 'k', model: 'gemini-4-carbon', protocol: 'gemini', lang: 'en', level: 'quick', seed: 5, context: 0, reasoningEffort: 'high', fetchImpl });
+    assert.ok(sent.every((c) => c.url.endsWith('/v1beta/models/gemini-4-carbon:generateContent')));
+    assert.ok(sent.every((c) => c.body.generationConfig.thinkingConfig.thinkingLevel === 'high'));
+    const v = scoreIq(r);
+    assert.strictEqual(v.reasoning.median, 600);
+    assert.ok(!v.flags.some((f) => f.kind.startsWith('reasoning')), JSON.stringify(v.flags));
+    // Claude with adaptive thinking may return thinking blocks without text or token counts
+    const meta = (blocks) => ({ reasoning_tokens: null, reasoning_chars: null, reasoning_blocks: blocks, completion_tokens: 40 });
+    const fake = (blocks) => ({
+      api: { model: 'claude-opus-5-5-thinking', protocol: 'anthropic' }, tasks: r.tasks,
+      rounds: [{ results: r.tasks.map((t) => ({ id: t.id, pass: true, meta: meta(blocks) })) }]
+    });
+    assert.ok(scoreIq(fake(0)).flags.some((f) => f.kind === 'reasoning-hidden'));
+    assert.ok(!scoreIq(fake(1)).flags.some((f) => f.kind === 'reasoning-hidden'));
   });
 
   it('a healthy endpoint passes; a downgraded one is caught on every signal', async () => {

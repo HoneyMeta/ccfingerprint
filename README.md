@@ -21,7 +21,7 @@
 </div>
 
 > [!TIP]
-> **v2.6 新增 `ccfp iq`：专门检测降智。** 换小模型、调低或关掉推理、截断长上下文、限制输出长度、把请求分流到注入隐藏提示词的渠道，都能测出来。[看详情 →](#-降智检测ccfp-iq)
+> **v2.7 支持 2026 年底的新模型：** 认得 Gemini 4（Carbon / Neon / Hydrogen / Argon）、GPT-6.2、MiniMax M4、Qwen4-Max、GLM-5.4、Mistral Large 4；`--api gemini` 直连 Google 原生接口；MiniMax 官方接口不再被误报为中转；新命令 `ccfp models` 查看模型身份表。[看详情 →](#-更新日志)
 
 **你是不是经常感觉 AI 模型"降智"了？怀疑实际使用的模型被偷偷替换，并非服务商所宣称的那个？**
 
@@ -111,9 +111,17 @@ ccfp probe --base-url https://relay.example.com/v1 --model claude-opus-5-5
 
 # Anthropic Messages 接口，快速模式，重复 3 轮查轮换路由
 ccfp probe --api anthropic --base-url https://relay.example.com --model claude-opus-5-5 --quick --runs 3
+
+# Google Gemini 原生接口（key 也可以放在 GEMINI_API_KEY）
+ccfp probe --api gemini --base-url https://generativelanguage.googleapis.com --model gemini-4-carbon
+
+# MiniMax：OpenAI 兼容接口或 Anthropic 兼容接口
+ccfp probe --base-url https://api.minimax.io/v1 --model MiniMax-M4
+ccfp probe --api anthropic --base-url https://api.minimax.io/anthropic --model MiniMax-M4
 ```
 
-`--base-url` 写到 `/v1` 或写域名都行。原始报告存到 `ccfp-report.json`（`--report` 可改），鉴定结论存到 `ccfp-verdict.md`。
+`--base-url` 写到 `/v1`（或 `/v4`、`/v1beta/openai`）或只写域名都行。不确定 ccfp 认不认得某个模型？`ccfp models <模型 ID>`
+会显示它被识别成哪个模型、发布月份、知识截止、应当知道哪些事件，以及厂商官方接口的响应 id 格式。原始报告存到 `ccfp-report.json`（`--report` 可改），鉴定结论存到 `ccfp-verdict.md`。
 
 **和官方 API 对比（最可靠）**：先用官方 key 跑一次存成基准，再用同样参数测中转：
 
@@ -139,7 +147,8 @@ ccfp compare relay-a.json relay-b.json relay-c.json --baseline official.json
 | 与官方基准固定差 N 个 token | 中转注入了隐藏系统提示词或改写了请求 |
 | 与官方基准差值不固定 | 分词器不同，基本可以确定是另一个模型 |
 | Claude / GPT / Gemini 名下出现 `<think>` 标签 | DeepSeek / Qwen 类开源模型的输出特征 |
-| Anthropic 接口返回的 id 不是 `msg_…` | 中转把其他协议转成了 Messages 格式（只作提示，不扣分） |
+| 响应 id 不是厂商官方格式（Claude 走 Messages 接口是 `msg_…`，MiniMax 是 32 位十六进制） | 中转做了协议转换（只作提示，不扣分） |
+| 返回的 `model` 是厂商官方路由到的新模型（如 Gemini 4 Argon → Gemini 4 Carbon） | 不算替换，只作提示 |
 
 每题一个请求：完整版约 31 个，`--quick` 约 17 个，另加 3 个极短的 canary 请求（`--canary 0` 关闭）。`--runs N` 会把请求数乘以 N。
 
@@ -165,7 +174,7 @@ ccfp iq --base-url https://relay.example.com/v1 --model gpt-5.5 --seed 123456 --
 
 - **最可靠的用法是和官方 API 对比**：用同一个 `--seed` 在官方接口和中转上各跑一次，再用 `--baseline` 比较得分、难题正确率、推理 token、长上下文和输出速度。没有基准时，只对前沿模型名（GPT-5 及以后、o 系列、Claude、Gemini 2.5 Pro/3、Grok 4、DeepSeek、Qwen 3 等）给绝对判断；mini / nano / flash / haiku 这类轻量模型只做记录。
 - **题量**：`--level quick` 12 题、`standard` 23 题（默认）、`full` 46 题，另加 1 个长上下文请求（`--context 0` 关闭，`--context 128k` 改长度）。
-- **推理参数**：`--reasoning-effort high`（OpenAI 协议，发送 `reasoning_effort`），`--thinking-budget 8000`（Anthropic 协议，开启 extended thinking）。不加就用接口默认值。
+- **推理参数**：`--reasoning-effort high` 三种协议都能用：OpenAI 兼容接口发 `reasoning_effort`（OpenAI、MiniMax、Qwen 等），Anthropic 协议发 `output_config.effort` 并开启自适应思考（Claude 4.7 起只接受这种方式），`--api gemini` 发 `thinkingLevel`。`--thinking-budget 8000` 只用于老的 Claude 模型和 Gemini 2.5。不加就用接口默认值。
 - **网页版自测**（ChatGPT 网页版等）：`ccfp iq --sheet` 生成题单并打印 seed；整段粘贴给对方，把完整回复存成文件，再运行 `ccfp iq --grade reply.txt --seed <seed> --model <你选的模型>`。网页版拿不到 token 数据，只看正确率；请让它不要用代码工具。
 - 输出：`ccfp-iq.json`（原始报告，`--from` 可重新评分）、`ccfp-iq.md`，可加 `--html`、`--json`；`--fail-under 70`、`--fail-on-downgrade` 用于 CI。
 - 单次结果有抽样误差，一两道题的差别说明不了什么；结论里的“强”信号才是硬证据。
@@ -240,6 +249,7 @@ ccfp probe --base-url "$RELAY_URL" --model claude-sonnet-5-5 --quick --json --fa
 | `ccfp history [file]` | 查看历史和每次之间的变化 |
 | `ccfp iq --base-url <url> --model <id>` | 降智检测（选项见 `ccfp iq --help` 和上文） |
 | `ccfp iq --sheet` / `--grade <reply>` | 网页版降智自测：生成题单 / 给回复评分 |
+| `ccfp models [id]` | 查看模型身份表，或某个模型 ID 被识别成什么 |
 
 <details>
 <summary><b>全部选项</b></summary>
@@ -295,12 +305,34 @@ Skill 文件设置了 `disable-model-invocation: true`，只有你主动调用�
 
 ## 🆕 更新日志
 
-### v2.6
+### v2.7
+
+- **模型身份表更新到 2026 年 12 月**：Gemini 4 Carbon / Neon / Hydrogen / Argon、GPT-6.2（Astra / Sol）、MiniMax M4、
+  Qwen4-Max、GLM-5.4、Mistral Large 4，以及 `deepseek-flash` 别名。更正了 Gemini 4（2026-10）和 DeepSeek V4.1（2026-09）
+  的发布月份，补上 Grok 4.7 官方公布的知识截止（2026-05）。
+- **`--api gemini`**：直连 Google 原生 `generateContent` 接口（`x-goog-api-key`，从 `usageMetadata` 读思考 token，
+  `modelVersion` 作为返回的模型名）。Gemini 的 OpenAI 兼容地址 `…/v1beta/openai` 现在也能正确拼出请求路径。
+- **MiniMax**：MiniMax 官方接口本来就返回 32 位十六进制的响应 id 和 `reasoning_content`，不再被当成中转改写来提示
+  （MiniMax 模型却返回 `msg_…`、`chatcmpl-…` 这类 id 时照样提示）；`base_resp` 里的错误会如实报告，不再当成空回答计分。
+- **`ccfp iq --reasoning-effort` 三种协议通用**：Anthropic 协议发 `output_config.effort` 并开启自适应思考（Claude 4.7
+  起不接受固定的 `--thinking-budget`，ccfp 会在发请求之前就说明），Gemini 发 `thinkingLevel`。Gemini 3 / 4 算作推理模型；
+  Claude 只带签名、不带文本的思考块也算看到了推理。
+- **修复**：`ccfp iq` 把所有 Gemini 和 MiniMax 模型都当成了轻量模型（"gemini"、"minimax" 里都含 "mini"），
+  所以从来没有按前沿模型的标准要求它们。
+- **官方路由不算替换**：厂商官方把请求的模型 ID 路由到新模型时（数据集里的 `routes_to`，如 Gemini 3.7 → 3.8），
+  返回的 `model` 字段只作提示。
+- **`ccfp models [id]`**：查看模型身份表，或某个模型 ID 被识别成什么。
+- 数据集 2.7.0，新增 4 道知识题（2026 年 9–11 月）。用旧数据集记录的基准和历史不能直接对比，请重新录一份。
+
+<details>
+<summary><b>v2.6：<code>ccfp iq</code> 专门检测降智</b></summary>
 
 - **`ccfp iq`：专门检测降智**。`probe` 回答的是“是不是这个模型”，`iq` 回答的是“它现在有没有被降智”：GPT 等模型被换成小模型、推理强度被调低或关掉、长上下文被截断、输出被限长、请求被分流到注入隐藏提示词的渠道，都能测出来。详见下方 [降智检测](#-降智检测ccfp-iq)。
 - **网页版也能测**：`ccfp iq --sheet` 生成一份题单，粘贴给 ChatGPT 网页版等没有 API 的应用，再用 `--grade` 给回复打分。
 - `ccfp run` / `ccfp watch` 的配置里加 `"iq": true`，定时监控每个端点有没有降智，结果单独记在 `iq-history.jsonl`，与上次相比变差时报警。
 - 修复 [#2](https://github.com/HoneyMeta/ccfingerprint/issues/2)（v2.5.1）：`ccfp init --ai codex` 生成的 `agents/openai.yaml` 会让 Codex 看不到 skill。
+
+</details>
 
 <details>
 <summary><b>v2.5：一次检测多个端点、长期监控、HTML 报告</b></summary>
@@ -344,7 +376,7 @@ Skill 文件设置了 `disable-model-invocation: true`，只有你主动调用�
 全部数据都在 `src/dataset.json`：
 
 - `knowledge`：带日期的知识探针（`date` + `check`）；"X 是什么时候发布的"这类题用 `{"month": "YYYY-MM"}`。
-- `identities`：模型 ID 匹配规则，含发布月份，以及（若官方公布）知识截止月份。官方没公布截止日期的就不写 `cutoff`，按发布月份往前推算。
+- `identities`：模型 ID 匹配规则，含发布月份，以及（若官方公布）知识截止月份。官方没公布截止日期的就不写 `cutoff`，按发布月份往前推算。`routes_to` 写厂商官方把这个 ID 路由到的模型。按顺序取第一条匹配的规则，所以具体型号要写在同系列的通用规则前面；用 `ccfp models <ID>` 检查匹配结果。
 - 探针上的 `"quick": true` 表示它属于快速探针集。
 
 随着模型知识截止前移，增补锚点与身份条目即可，无需改动代码。答案键只被 `ccfp verify` 使用，永远不会出现在模型看到的提示词中。

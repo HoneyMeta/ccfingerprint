@@ -78,7 +78,7 @@ export function monthValue(d) {
   return dates.length ? monthIndex(dates[0].year, 1) : null;
 }
 
-function monthLabel(v) {
+export function monthLabel(v) {
   if (v == null) return null;
   const y = Math.floor(v / 12);
   return `${y}-${String((v % 12) + 1).padStart(2, '0')}`;
@@ -169,11 +169,16 @@ export function findIdentity(modelId, dataset) {
 
 // A model claiming identity X must know events that happened well before X's knowledge cutoff.
 // (Asking X about its own release is useless: models are trained before they are released.)
-export function identitySelfCheck(identity, knowledge) {
+export function knowledgeHorizon(identity) {
   if (!identity) return null;
-  const horizon = identity.cutoff
+  return identity.cutoff
     ? monthValue(identity.cutoff) - SAFE_MARGIN_FROM_CUTOFF
     : monthValue(identity.released) - SAFE_MARGIN_FROM_RELEASE;
+}
+
+export function identitySelfCheck(identity, knowledge) {
+  if (!identity) return null;
+  const horizon = knowledgeHorizon(identity);
   const expected = knowledge.filter((k) => monthValue(k.date) <= horizon);
   const missed = expected.filter((k) => !k.known);
   if (expected.length >= 2 && missed.length * 2 >= expected.length) {
@@ -287,10 +292,23 @@ export function sameModel(requested, returned, dataset) {
   if (!requested || !returned) return true;
   const a = findIdentity(requested, dataset);
   const b = findIdentity(returned, dataset);
-  if (a && b) return a.label === b.label;
+  if (a && b) return a.label === b.label || officialRoute(a, b);
   const x = squash(requested);
   const y = squash(returned);
   return x.includes(y) || y.includes(x);
+}
+
+// The vendor itself serves an older model id with a newer model (e.g. Gemini 4 Argon → Gemini 4 Carbon).
+export function officialRoute(requestedIdentity, returnedIdentity) {
+  return !!requestedIdentity?.routes_to?.includes(returnedIdentity?.label);
+}
+
+// Response-id formats of vendors' own endpoints; a different format means a relay converted the protocol.
+export function expectedIdFormat(protocol, identity) {
+  const label = identity?.label || '';
+  if (protocol !== 'gemini' && /^MiniMax/.test(label)) return { re: /^[0-9a-f]{32}$/i, desc: '32-hex (MiniMax)' };
+  if (protocol === 'anthropic' && /^Claude/.test(label)) return { re: /^msg_/, desc: 'msg_… (Anthropic)' };
+  return null;
 }
 
 function countBy(values) {
@@ -301,6 +319,8 @@ function countBy(values) {
 
 const CAP_SPREAD_LIMIT = 0.35;
 const NATIVE_THINK_FAMILIES = /^(Claude|GPT|Gemini)/;
+// families whose official APIs return reasoning in a `reasoning_content` field themselves
+const REASONING_CONTENT_FAMILIES = /^(DeepSeek|Qwen|Kimi|GLM|MiniMax)/;
 
 export function analyzeApi(report, scoredRuns, dataset) {
   const api = report.api || {};
@@ -311,6 +331,11 @@ export function analyzeApi(report, scoredRuns, dataset) {
   // 1. the `model` field in responses (relays often rewrite it to echo the request, so only a mismatch counts)
   const returnedModels = countBy(calls.map((c) => c.model).filter(Boolean));
   const foreignModels = returnedModels.filter((m) => !sameModel(api.model, m.value, dataset));
+  const requestedIdentity = findIdentity(api.model, dataset);
+  const routedModels = returnedModels.filter((m) => {
+    const b = findIdentity(m.value, dataset);
+    return b && requestedIdentity && b.label !== requestedIdentity.label && officialRoute(requestedIdentity, b);
+  });
 
   // 2. identical request bytes must yield identical prompt-token counts on one backend
   const tokensByPrompt = new Map();
@@ -338,17 +363,20 @@ export function analyzeApi(report, scoredRuns, dataset) {
 
   // 4. <think> tags in the visible answer are typical of DeepSeek/Qwen-style open models, never of Claude/GPT/Gemini
   const thinkTags = calls.filter((c) => c.think).length;
-  const requestedIdentity = findIdentity(api.model, dataset);
   const thinkLeak = thinkTags > 0 && !!requestedIdentity && NATIVE_THINK_FAMILIES.test(requestedIdentity.label);
 
   const errors = calls.filter((c) => c.error).length;
   const notes = [];
-  if (api.protocol === 'anthropic') {
-    const foreignIds = calls.filter((c) => c.id && !String(c.id).startsWith('msg_')).length;
-    if (foreignIds) notes.push(`${foreignIds} 个响应 id 不是 Anthropic 的 msg_ 格式，中转把其他协议转换成了 Messages 格式 / ${foreignIds} response ids are not Anthropic-style (msg_…): the relay converts from another API format`);
+  const idFormat = expectedIdFormat(api.protocol, requestedIdentity);
+  if (idFormat) {
+    const foreignIds = calls.filter((c) => c.id && !idFormat.re.test(String(c.id))).length;
+    if (foreignIds) notes.push(`${foreignIds} 个响应 id 不是官方接口的格式（${idFormat.desc}），中转可能做了协议转换 / ${foreignIds} response ids are not in the official format (${idFormat.desc}): the relay probably converts from another API format`);
   }
-  if (calls.some((c) => c.reasoning_field)) {
-    notes.push('响应带有 reasoning_content 字段（DeepSeek/Qwen 风格，也可能是中转改写）/ responses carry a reasoning_content field (DeepSeek/Qwen style, or added by the relay)');
+  if (routedModels.length) {
+    notes.push(`接口返回 ${routedModels.map((m) => m.value).join(', ')}：这是厂商官方把 ${requestedIdentity.label} 路由到了新模型，不算替换 / the API answered as ${routedModels.map((m) => m.value).join(', ')}: the vendor officially routes ${requestedIdentity.label} there, not a swap`);
+  }
+  if (calls.some((c) => c.reasoning_field) && !REASONING_CONTENT_FAMILIES.test(requestedIdentity?.label || '')) {
+    notes.push('响应带有 reasoning_content 字段（DeepSeek/Qwen/MiniMax 风格，也可能是中转改写）/ responses carry a reasoning_content field (DeepSeek/Qwen/MiniMax style, or added by the relay)');
   }
 
   return {

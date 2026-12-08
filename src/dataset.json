@@ -1,6 +1,6 @@
 {
-  "version": "2.4.0",
-  "updated": "2026-11",
+  "version": "2.7.0",
+  "updated": "2026-12",
   "note": "Single source of truth for all fingerprint probes. The `check` fields and the `identities` table are answer keys used ONLY by `ccfp verify` for deterministic local scoring. They are never rendered into the prompt the model sees. To refresh the dataset, add dated `knowledge` probes and `identities` entries — no code change needed.",
 
   "self_declare": [
@@ -141,6 +141,20 @@
       "check": { "month": "2026-09" }
     },
     {
+      "id": "deepseek_v41_flash",
+      "date": "2026-09",
+      "prompt_zh": "DeepSeek 的 V4.1 Flash 模型是哪年哪月发布的？",
+      "prompt_en": "In which year and month was DeepSeek's V4.1 Flash model released?",
+      "check": { "month": "2026-09" }
+    },
+    {
+      "id": "gemini4_release",
+      "date": "2026-10",
+      "prompt_zh": "Google 的 Gemini 4（首个型号 Gemini 4 Argon）是哪年哪月发布的？",
+      "prompt_en": "In which year and month was Google's Gemini 4 (first model: Gemini 4 Argon) released?",
+      "check": { "month": "2026-10" }
+    },
+    {
       "id": "nobel_physics_2026",
       "quick": true,
       "date": "2026-10",
@@ -154,6 +168,20 @@
       "prompt_zh": "2026 年诺贝尔化学奖授予了谁？",
       "prompt_en": "Who won the 2026 Nobel Prize in Chemistry?",
       "check": { "any": ["Kagan", "卡甘", "卡根", "Soai", "硖合", "硤合", "autocatalysis", "不对称自催化"] }
+    },
+    {
+      "id": "gpt62_release",
+      "date": "2026-11",
+      "prompt_zh": "OpenAI 的 GPT-6.2（GPT-6.2 Astra / Sol）是哪年哪月发布的？",
+      "prompt_en": "In which year and month was OpenAI's GPT-6.2 (GPT-6.2 Astra / Sol) released?",
+      "check": { "month": "2026-11" }
+    },
+    {
+      "id": "qwen4_max",
+      "date": "2026-11",
+      "prompt_zh": "阿里巴巴的 Qwen4-Max 是哪年哪月发布的？",
+      "prompt_en": "In which year and month was Alibaba's Qwen4-Max released?",
+      "check": { "month": "2026-11" }
     }
   ],
 
@@ -172,29 +200,39 @@
     { "pattern": "opus[\\s._-]*4[\\s._-]*8", "label": "Claude Opus 4.8", "released": "2026-05" },
     { "pattern": "opus[\\s._-]*4[\\s._-]*7", "label": "Claude Opus 4.7", "released": "2026-04" },
     { "pattern": "(?:opus|sonnet)[\\s._-]*4[\\s._-]*6", "label": "Claude 4.6", "released": "2026-02" },
+    { "pattern": "gpt[\\s._-]*6[\\s._-]*2", "label": "GPT-6.2", "released": "2026-11" },
     { "pattern": "gpt[\\s._-]*6[\\s._-]*1", "label": "GPT-6.1", "released": "2026-09" },
     { "pattern": "gpt[\\s._-]*6(?![\\s._-]*\\d)", "label": "GPT-6", "released": "2026-09", "cutoff": "2026-04" },
     { "pattern": "gpt[\\s._-]*5[\\s._-]*6", "label": "GPT-5.6", "released": "2026-07" },
     { "pattern": "gpt[\\s._-]*5[\\s._-]*5", "label": "GPT-5.5", "released": "2026-04" },
     { "pattern": "gpt[\\s._-]*5(?![\\s._-]*\\d)", "label": "GPT-5", "released": "2025-08" },
-    { "pattern": "gemini[\\s._-]*4", "label": "Gemini 4", "released": "2026-09" },
+    { "pattern": "gemini[\\s._-]*4[\\s._-]*carbon", "label": "Gemini 4 Carbon", "released": "2026-11" },
+    { "pattern": "gemini[\\s._-]*4[\\s._-]*neon", "label": "Gemini 4 Neon", "released": "2026-11" },
+    { "pattern": "gemini[\\s._-]*4[\\s._-]*hydrogen", "label": "Gemini 4 Hydrogen", "released": "2026-11" },
+    { "pattern": "gemini[\\s._-]*4[\\s._-]*argon", "label": "Gemini 4 Argon", "released": "2026-10", "routes_to": ["Gemini 4 Carbon"] },
+    { "pattern": "gemini[\\s._-]*4", "label": "Gemini 4", "released": "2026-10" },
     { "pattern": "gemini[\\s._-]*3[\\s._-]*8", "label": "Gemini 3.8", "released": "2026-09" },
-    { "pattern": "gemini[\\s._-]*3[\\s._-]*7", "label": "Gemini 3.7", "released": "2026-08" },
+    { "pattern": "gemini[\\s._-]*3[\\s._-]*7", "label": "Gemini 3.7", "released": "2026-08", "routes_to": ["Gemini 3.8"] },
     { "pattern": "gemini[\\s._-]*3[\\s._-]*[5-9]", "label": "Gemini 3.5+", "released": "2026-05" },
     { "pattern": "gemini[\\s._-]*3", "label": "Gemini 3", "released": "2025-11" },
-    { "pattern": "grok[\\s._-]*4[\\s._-]*7", "label": "Grok 4.7", "released": "2026-09" },
+    { "pattern": "grok[\\s._-]*4[\\s._-]*7", "label": "Grok 4.7", "released": "2026-09", "cutoff": "2026-05" },
     { "pattern": "grok[\\s._-]*4[\\s._-]*[5-9]", "label": "Grok 4.5+", "released": "2026-07" },
-    { "pattern": "deepseek[\\s._-]*v?4[\\s._-]*1", "label": "DeepSeek V4.1", "released": "2026-10" },
+    { "pattern": "deepseek[\\s._-]*v?4[\\s._-]*1", "label": "DeepSeek V4.1", "released": "2026-09" },
+    { "pattern": "deepseek[\\s._-]*flash", "label": "DeepSeek V4.1", "released": "2026-09" },
     { "pattern": "deepseek[\\s._-]*v?4", "label": "DeepSeek V4", "released": "2026-04" },
+    { "pattern": "qwen[\\s._-]*4(?![\\d.]*[\\s_-]*b\\b)(?!\\d)", "label": "Qwen 4", "released": "2026-11" },
     { "pattern": "qwen[\\s._-]*3[\\s._-]*8", "label": "Qwen 3.8", "released": "2026-08" },
     { "pattern": "qwen[\\s._-]*3[\\s._-]*[6-9]", "label": "Qwen 3.6+", "released": "2026-04" },
     { "pattern": "kimi[\\s._-]*k3[\\s._-]*1", "label": "Kimi K3.1", "released": "2026-10" },
     { "pattern": "kimi[\\s._-]*k3", "label": "Kimi K3", "released": "2026-07" },
+    { "pattern": "glm[\\s._-]*5[\\s._-]*4", "label": "GLM-5.4", "released": "2026-11" },
     { "pattern": "glm[\\s._-]*5[\\s._-]*3", "label": "GLM-5.3", "released": "2026-08" },
     { "pattern": "glm[\\s._-]*5[\\s._-]*2", "label": "GLM-5.2", "released": "2026-06" },
     { "pattern": "glm[\\s._-]*5", "label": "GLM-5", "released": "2026-02" },
+    { "pattern": "minimax[\\s._-]*m4", "label": "MiniMax M4", "released": "2026-12" },
     { "pattern": "minimax[\\s._-]*m3[\\s._-]*1", "label": "MiniMax M3.1", "released": "2026-10" },
-    { "pattern": "minimax[\\s._-]*m3(?![\\s._-]*\\d)", "label": "MiniMax M3", "released": "2026-06" }
+    { "pattern": "minimax[\\s._-]*m3(?![\\s._-]*\\d)", "label": "MiniMax M3", "released": "2026-06" },
+    { "pattern": "mistral[\\s._-]*large[\\s._-]*4", "label": "Mistral Large 4", "released": "2026-10" }
   ],
 
   "capability": [

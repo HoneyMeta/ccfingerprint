@@ -1,6 +1,8 @@
 import fs from 'fs';
 import path from 'path';
 import { endpointUrl, callModel, probeParams } from './probe.js';
+import { loadDataset } from './init.js';
+import { findIdentity, monthValue } from './verify.js';
 import { readHistory } from './history.js';
 import { renderHtml } from './html.js';
 
@@ -466,9 +468,39 @@ export function gradeLongOutput(text) {
 
 // ---------- calling the endpoint ----------
 
-function requestExtras(protocol, { reasoningEffort, thinkingBudget }) {
-  if (protocol === 'anthropic' && thinkingBudget) return { thinking: { type: 'enabled', budget_tokens: thinkingBudget } };
-  if (protocol !== 'anthropic' && reasoningEffort) return { reasoning_effort: reasoningEffort };
+// Claude models from 4.6 on take adaptive thinking; from 4.7 on the API rejects thinking.type "enabled" (400).
+function claudeGeneration(model) {
+  const id = findIdentity(model, loadDataset());
+  if (!id || !/^Claude/.test(id.label)) return null;
+  const released = monthValue(id.released);
+  return { adaptive: released >= monthValue('2026-02'), budgetRejected: released >= monthValue('2026-04') };
+}
+
+// Request fields for the reasoning knobs of each protocol. Throws on combinations the API would reject.
+//   openai:    reasoning_effort (OpenAI, Gemini's compatible endpoint, MiniMax, Qwen, …)
+//   anthropic: output_config.effort (+ adaptive thinking for current Claude); thinking.budget_tokens for older models
+//   gemini:    generationConfig.thinkingConfig.thinkingLevel (Gemini 3+) or .thinkingBudget (Gemini 2.5)
+export function requestExtras(protocol, { reasoningEffort, thinkingBudget, model } = {}) {
+  if (protocol === 'gemini') {
+    if (reasoningEffort && thinkingBudget) throw new Error('--reasoning-effort and --thinking-budget cannot be combined for Gemini / Gemini 不能同时使用 --reasoning-effort 和 --thinking-budget');
+    if (reasoningEffort) return { generationConfig: { thinkingConfig: { thinkingLevel: reasoningEffort } } };
+    if (thinkingBudget) return { generationConfig: { thinkingConfig: { thinkingBudget } } };
+    return undefined;
+  }
+  if (protocol === 'anthropic') {
+    const claude = claudeGeneration(model);
+    if (thinkingBudget && claude?.budgetRejected) {
+      throw new Error(`${model} only accepts adaptive thinking: use --reasoning-effort (low, medium, high, xhigh, max) instead of --thinking-budget / ${model} 只支持自适应思考，请改用 --reasoning-effort`);
+    }
+    if (reasoningEffort) {
+      const extra = { output_config: { effort: reasoningEffort } };
+      if (claude?.adaptive) extra.thinking = { type: 'adaptive' };
+      return extra;
+    }
+    if (thinkingBudget) return { thinking: { type: 'enabled', budget_tokens: thinkingBudget } };
+    return undefined;
+  }
+  if (reasoningEffort) return { reasoning_effort: reasoningEffort };
   return undefined;
 }
 
@@ -491,6 +523,7 @@ const trimMeta = (m) => ({
   completion_tokens: m.completion_tokens ?? null,
   reasoning_tokens: m.reasoning_tokens ?? null,
   reasoning_chars: m.reasoning_chars ?? null,
+  reasoning_blocks: m.reasoning_blocks ?? undefined,
   finish_reason: m.finish_reason ?? null,
   latency_ms: m.latency_ms ?? null,
   error: m.error || undefined
@@ -502,10 +535,10 @@ export async function runIq(options) {
     context, longOutput = false, reasoningEffort, thinkingBudget, concurrency = 4, maxTokens, timeoutMs = 300000,
     retries, fetchImpl, onProgress
   } = options;
-  const url = endpointUrl(protocol, baseUrl);
+  const url = endpointUrl(protocol, baseUrl, model);
   const system = SYSTEM[lang] || SYSTEM.en;
-  const extra = requestExtras(protocol, { reasoningEffort, thinkingBudget });
-  const tokensFor = protocol === 'anthropic' ? maxTokens || (thinkingBudget ? thinkingBudget + 8000 : 8000) : maxTokens;
+  const extra = requestExtras(protocol, { reasoningEffort, thinkingBudget, model });
+  const tokensFor = protocol === 'anthropic' ? maxTokens || (thinkingBudget ? thinkingBudget + 8000 : reasoningEffort ? 16000 : 8000) : maxTokens;
   const call = (prompt, overrides = {}) => callModel({ protocol, url, apiKey, model, system, prompt, maxTokens: tokensFor, timeoutMs, retries, fetchImpl, extra, ...overrides });
 
   const tasks = buildTasks(seed, level);
@@ -574,9 +607,11 @@ const median = (xs) => {
 
 // What the claimed model should manage. Light models (mini, nano, flash, haiku …) get no absolute
 // expectation: only a baseline or the endpoint's own history can show that they were downgraded.
-const LIGHT = /(mini|nano|lite|flash|haiku|small|tiny|instant|\b\d{1,2}b\b)/i;
-const FRONTIER = /(gpt-?[5-9]|\bo[134]\b|o[134]-|claude|opus|sonnet|fable|mythos|gemini-?(2\.5-pro|[3-9])|grok-?[4-9]|deepseek|qwen-?[3-9]|kimi-?k[2-9]|glm-?[4-9])/i;
-const REASONING = /(gpt-?[5-9](?!.*(chat|instant))|\bo[134]\b|o[134]-|thinking|reasoner|-r1\b|deepseek-r)/i;
+// `mini` must not match gemini or minimax
+const LIGHT = /((?<!ge)mini(?!max)|nano|lite|flash|haiku|hydrogen|small|tiny|instant|\b\d{1,2}b\b)/i;
+const FRONTIER = /(gpt-?[5-9]|\bo[134]\b|o[134]-|claude|opus|sonnet|fable|mythos|gemini-?(2\.5-pro|[3-9])|grok-?[4-9]|deepseek|qwen-?[3-9]|kimi-?k[2-9]|glm-?[4-9]|minimax-?m[3-9])/i;
+// Gemini 3 and later always think (the lite models default to minimal thinking).
+const REASONING = /(gpt-?[5-9](?!.*(chat|instant))|\bo[134]\b|o[134]-|thinking|reasoner|-r1\b|deepseek-r|gemini-?[3-9](?!.*lite))/i;
 
 export function modelClass(model) {
   const m = String(model || '');
@@ -620,7 +655,7 @@ function reasoningStats(report) {
     reportedShare: metas.length ? withField.length / metas.length : 0,
     median: tokens.length ? Math.round(median(tokens)) : null,
     zeroShare: tokens.length ? tokens.filter((t) => t === 0).length / tokens.length : null,
-    reasoningTextSeen: chars.length > 0,
+    reasoningTextSeen: chars.length > 0 || metas.some((m) => m.reasoning_blocks > 0),
     medianCompletion: metas.length ? Math.round(median(metas.map((m) => m.completion_tokens)) ?? 0) || null : null
   };
 }
@@ -675,7 +710,10 @@ export function scoreIq(report, { baseline } = {}) {
     } else if (reasoning.reported && reasoning.reportedShare < 1) {
       flag('reasoning-mixed', false, `只有 ${pct(reasoning.reportedShare)} 的难题请求返回了 reasoning_tokens：请求可能走了不同的后端 / only ${pct(reasoning.reportedShare)} of hard-task requests report reasoning_tokens: requests may be served by different backends`);
     } else if (!reasoning.reported && !reasoning.reasoningTextSeen) {
-      flag('reasoning-hidden', false, '接口没有返回 reasoning_tokens，无法核实推理强度（官方 API 会返回；中转站去掉这个字段本身值得注意）/ the API does not report reasoning_tokens, so reasoning effort cannot be checked (the official API reports it; a relay stripping it is itself worth noting)');
+      const officialReports = report.api?.protocol === 'gemini' || /(gpt|\bo[134]\b|o[134]-)/i.test(report.api?.model || '');
+      flag('reasoning-hidden', false, officialReports
+        ? '接口没有返回 reasoning_tokens，无法核实推理强度（官方 API 会返回；中转站去掉这个字段本身值得注意）/ the API does not report reasoning_tokens, so reasoning effort cannot be checked (the official API reports it; a relay stripping it is itself worth noting)'
+        : '接口没有返回 reasoning_tokens，无法核实推理强度 / the API does not report reasoning_tokens, so reasoning effort cannot be checked');
     }
   }
 
@@ -1034,6 +1072,12 @@ export function iqParams(options, env = process.env) {
   if (!IQ_LEVELS.includes(level)) return { error: en ? 'Error: --level must be quick, standard or full' : '错误: --level 只能是 quick、standard 或 full' };
   const { error, params } = probeParams({ ...options, timeout: options.timeout ?? 300 }, env);
   if (error) return { error };
+  const thinkingBudget = options.thinkingBudget ? parseInt(options.thinkingBudget, 10) : undefined;
+  try {
+    requestExtras(params.protocol, { reasoningEffort: options.reasoningEffort, thinkingBudget, model: params.model });
+  } catch (e) {
+    return { error: `${en ? 'Error' : '错误'}: ${e.message}` };
+  }
   const seed = options.seed != null ? parseInt(options.seed, 10) : undefined;
   return {
     params: {
@@ -1044,7 +1088,7 @@ export function iqParams(options, env = process.env) {
       context: options.context != null ? parseTokens(options.context) ?? 0 : undefined,
       longOutput: !!options.longOutput,
       reasoningEffort: options.reasoningEffort || undefined,
-      thinkingBudget: options.thinkingBudget ? parseInt(options.thinkingBudget, 10) : undefined
+      thinkingBudget
     }
   };
 }
