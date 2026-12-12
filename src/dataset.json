@@ -1,5 +1,5 @@
 {
-  "version": "2.7.0",
+  "version": "2.8.0",
   "updated": "2026-12",
   "note": "Single source of truth for all fingerprint probes. The `check` fields and the `identities` table are answer keys used ONLY by `ccfp verify` for deterministic local scoring. They are never rendered into the prompt the model sees. To refresh the dataset, add dated `knowledge` probes and `identities` entries — no code change needed.",
 
@@ -182,6 +182,13 @@
       "prompt_zh": "阿里巴巴的 Qwen4-Max 是哪年哪月发布的？",
       "prompt_en": "In which year and month was Alibaba's Qwen4-Max released?",
       "check": { "month": "2026-11" }
+    },
+    {
+      "id": "gpt63_release",
+      "date": "2026-12",
+      "prompt_zh": "OpenAI 的 GPT-6.3（GPT-6.3 Astra）是哪年哪月发布的？",
+      "prompt_en": "In which year and month was OpenAI's GPT-6.3 (GPT-6.3 Astra) released?",
+      "check": { "month": "2026-12" }
     }
   ],
 
@@ -200,6 +207,7 @@
     { "pattern": "opus[\\s._-]*4[\\s._-]*8", "label": "Claude Opus 4.8", "released": "2026-05" },
     { "pattern": "opus[\\s._-]*4[\\s._-]*7", "label": "Claude Opus 4.7", "released": "2026-04" },
     { "pattern": "(?:opus|sonnet)[\\s._-]*4[\\s._-]*6", "label": "Claude 4.6", "released": "2026-02" },
+    { "pattern": "gpt[\\s._-]*6[\\s._-]*3", "label": "GPT-6.3", "released": "2026-12", "cutoff": "2026-05", "context": 1050000, "max_output": 128000, "input": ["text", "image", "audio"], "efforts": ["low", "medium", "high", "xhigh", "max"] },
     { "pattern": "gpt[\\s._-]*6[\\s._-]*2", "label": "GPT-6.2", "released": "2026-11" },
     { "pattern": "gpt[\\s._-]*6[\\s._-]*1", "label": "GPT-6.1", "released": "2026-09" },
     { "pattern": "gpt[\\s._-]*6(?![\\s._-]*\\d)", "label": "GPT-6", "released": "2026-09", "cutoff": "2026-04" },

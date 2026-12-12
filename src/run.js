@@ -1,7 +1,7 @@
 import fs from 'fs';
 import path from 'path';
 import { loadDataset } from './init.js';
-import { runProbe, probeParams, printDrift } from './probe.js';
+import { runProbe, probeParams, printDrift, failedProbe, failedProbeMessage } from './probe.js';
 import { verifyReport, verdictJson, renderVerdict } from './verify.js';
 import { compareReports, renderCompare } from './compare.js';
 import { appendHistory, historyRecord } from './history.js';
@@ -13,7 +13,7 @@ import { runIq, scoreIq, renderIq, iqJson, iqHistoryRecord, appendIqHistory, ran
 // append to a history file and flag endpoints that changed since the previous run.
 // `ccfp watch` is the same thing on a timer.
 
-const SHARED = ['lang', 'quick', 'runs', 'canary', 'concurrency', 'timeout', 'maxTokens', 'temperature', 'api', 'apiKeyEnv', 'model', 'baseUrl', 'baseline', 'iq'];
+const SHARED = ['lang', 'quick', 'runs', 'canary', 'concurrency', 'timeout', 'maxTokens', 'temperature', 'api', 'apiKeyEnv', 'model', 'baseUrl', 'baseline', 'iq', 'audio'];
 const SECRET_KEYS = /^(api[-_]?key|key|token|authorization|secret)$/i;
 
 const camel = (k) => k.replace(/[-_]([a-z])/g, (_, c) => c.toUpperCase());
@@ -100,6 +100,13 @@ export async function runOnce(raw, { configDir = '.', env = process.env, fetchIm
     }
     log(`→ ${ep.name} (${params.protocol} ${params.model})`);
     const report = await runProbe({ ...params, fetchImpl, retries: ep.retries });
+    const failed = failedProbe(report);
+    if (failed) {
+      const error = failedProbeMessage(failed, params.protocol, params.lang).replace(/\n/g, ' ');
+      results.push({ name: ep.name, error });
+      log(`✗ ${ep.name}: ${error}`);
+      continue;
+    }
     reports.set(ep.name, report);
     let baseline = null;
     if (ep.baseline) {
@@ -142,6 +149,7 @@ export async function runOnce(raw, { configDir = '.', env = process.env, fetchIm
         longOutput: !!o.longOutput,
         reasoningEffort: o.reasoningEffort,
         thinkingBudget: o.thinkingBudget,
+        effortCheck: !!o.effortCheck && ['high', 'xhigh', 'max'].includes(o.reasoningEffort),
         maxTokens: o.maxTokens,
         fetchImpl,
         retries: ep.retries

@@ -190,7 +190,7 @@ describe('ccfp probe against a mock relay', () => {
   });
 
   it('MiniMax: its own hex ids and reasoning_content raise no relay notes', async () => {
-    const mm = { ...genuine, hexIds: true, reasoningContent: true };
+    const mm = { ...genuine, answers: { ...GOOD, model_id: 'MiniMax-M4', provider: 'MiniMax' }, hexIds: true, reasoningContent: true };
     for (const protocol of ['openai', 'anthropic']) {
       const { report } = await probeWith(mm, { protocol, model: 'MiniMax-M4', quick: true });
       const v = verifyReport(report, dataset);

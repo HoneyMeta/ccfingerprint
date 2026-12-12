@@ -1,8 +1,16 @@
 import { loadDataset } from './init.js';
 import { findIdentity, knowledgeHorizon, monthLabel, monthValue, expectedIdFormat } from './verify.js';
 import { modelClass } from './iq.js';
+import { PROTOCOLS } from './probe.js';
 
 // `ccfp models`: the identity table that verify / probe / iq use, or how one model id resolves.
+
+// optional published limits: context window, output limit, input types, reasoning-effort values
+function specs(it) {
+  const out = {};
+  for (const k of ['context', 'max_output', 'input', 'efforts']) if (it[k] != null) out[k] = it[k];
+  return out;
+}
 
 export function listModels(dataset = loadDataset()) {
   const seen = new Set();
@@ -10,7 +18,7 @@ export function listModels(dataset = loadDataset()) {
   for (const it of dataset.identities || []) {
     if (seen.has(it.label)) continue; // several patterns may name one model (aliases)
     seen.add(it.label);
-    rows.push({ label: it.label, released: it.released || null, cutoff: it.cutoff || null, routes_to: it.routes_to || [] });
+    rows.push({ label: it.label, released: it.released || null, cutoff: it.cutoff || null, routes_to: it.routes_to || [], ...specs(it) });
   }
   return rows;
 }
@@ -22,7 +30,7 @@ export function resolveModel(id, dataset = loadDataset()) {
   const horizon = knowledgeHorizon(identity);
   const shouldKnow = (dataset.knowledge || []).filter((k) => monthValue(k.date) <= horizon).map((k) => k.id);
   const ids = {};
-  for (const protocol of ['openai', 'anthropic', 'gemini']) {
+  for (const protocol of PROTOCOLS) {
     const f = expectedIdFormat(protocol, identity);
     if (f) ids[protocol] = f.desc;
   }
@@ -33,6 +41,7 @@ export function resolveModel(id, dataset = loadDataset()) {
     released: identity.released || null,
     cutoff: identity.cutoff || null,
     routes_to: identity.routes_to || [],
+    ...specs(identity),
     class: cls,
     knowledge_horizon: monthLabel(horizon),
     should_know: shouldKnow,
@@ -72,6 +81,10 @@ export function renderResolved(r, lang = 'zh') {
     L.push(`| ${en ? 'Released' : '发布'} | ${r.released || '-'} |`);
     L.push(`| ${en ? 'Knowledge cutoff' : '知识截止'} | ${r.cutoff || (en ? 'not published' : '未公布')} |`);
     if (r.routes_to.length) L.push(`| ${en ? 'Officially routed to' : '官方路由到'} | ${r.routes_to.join(', ')} |`);
+    if (r.context) L.push(`| ${en ? 'Context window' : '上下文窗口'} | ${r.context.toLocaleString('en-US')} |`);
+    if (r.max_output) L.push(`| ${en ? 'Max output' : '最大输出'} | ${r.max_output.toLocaleString('en-US')} |`);
+    if (r.input) L.push(`| ${en ? 'Input' : '输入'} | ${r.input.join(', ')} |`);
+    if (r.efforts) L.push(`| ${en ? 'Reasoning effort' : '推理强度'} | ${r.efforts.join(', ')} |`);
     L.push(`| ${en ? 'Must know events up to' : '应知道的事件截至'} | ${r.knowledge_horizon} (${r.should_know.length}) |`);
     for (const [p, d] of Object.entries(r.response_ids)) L.push(`| ${en ? 'Response id' : '响应 id'} (${p}) | ${d} |`);
   }

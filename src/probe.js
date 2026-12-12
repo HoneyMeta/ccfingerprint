@@ -2,6 +2,7 @@ import fs from 'fs';
 import { loadDataset, probeSet } from './init.js';
 import { verifyReport, emitVerdict, readJsonFile } from './verify.js';
 import { appendHistory, historyRecord } from './history.js';
+import { AUDIO_PROMPT, audioPart, beepClip, buildAudioTasks, answerNumber, wav } from './audio.js';
 
 // `ccfp probe`: send every probe straight to an OpenAI-compatible, Anthropic or Gemini endpoint (one fresh
 // request per probe, no tools), record what the API returns, then score it with the same verifier.
@@ -14,7 +15,9 @@ const SYSTEM = {
 // Same bytes for every endpoint, so prompt-token counts are comparable between runs and endpoints.
 const CANARY = { zh: '只回复两个字母：OK', en: 'Reply with the two letters OK and nothing else.' };
 
-export const PROTOCOLS = ['openai', 'anthropic', 'gemini'];
+// openai = Chat Completions; responses = OpenAI Responses API (GPT-6.3's audio input and persistent reasoning live there)
+export const PROTOCOLS = ['openai', 'responses', 'anthropic', 'gemini'];
+const TAILS = { openai: '/chat/completions', responses: '/responses', anthropic: '/messages' };
 
 export function endpointUrl(protocol, baseUrl, model) {
   const base = String(baseUrl || '').replace(/\/+$/, '');
@@ -25,7 +28,7 @@ export function endpointUrl(protocol, baseUrl, model) {
     if (/\/v\d+(alpha|beta)?$/.test(base)) return `${base}/models/${id}:generateContent`;
     return `${base}/v1beta/models/${id}:generateContent`;
   }
-  const tail = protocol === 'anthropic' ? '/messages' : '/chat/completions';
+  const tail = TAILS[protocol] || TAILS.openai;
   if (base.endsWith(tail)) return base;
   // …/v1, …/v1beta, …/v4 (Zhipu), …/v1beta/openai (Gemini's OpenAI-compatible endpoint)
   if (/\/v\d+(alpha|beta)?(\/openai)?$/.test(base)) return base + tail;
@@ -49,16 +52,47 @@ function contentText(content) {
   return '';
 }
 
-// MiniMax reports errors in a `base_resp` object (status_code 0 = success).
-export function vendorError(body) {
+// Errors inside an HTTP 200 body: MiniMax's `base_resp` (status_code 0 = success); a Responses API object with
+// status "failed" or an `error` object.
+export function vendorError(body, protocol) {
   const b = body?.base_resp;
   if (b && Number.isFinite(b.status_code) && b.status_code !== 0) {
     return { code: b.status_code, message: `MiniMax ${b.status_code}: ${b.status_msg || 'error'}`, retry: b.status_code === 1002 };
   }
+  if (protocol === 'responses' && (body?.status === 'failed' || (body?.error && typeof body.error === 'object'))) {
+    const e = body.error || {};
+    return { code: e.code || 'failed', message: `Responses API ${e.code || 'failed'}: ${e.message || 'response failed'}`, retry: e.code === 'server_error' };
+  }
   return null;
 }
 
+function parseResponsesApi(body) {
+  const output = Array.isArray(body.output) ? body.output : [];
+  const text = output.filter((o) => o.type === 'message')
+    .flatMap((o) => (Array.isArray(o.content) ? o.content : []))
+    .filter((p) => p.type === 'output_text').map((p) => p.text || '').join('');
+  const reasoning = output.filter((o) => o.type === 'reasoning');
+  const reasoningText = reasoning.flatMap((o) => [...(o.summary || []), ...(Array.isArray(o.content) ? o.content : [])])
+    .map((p) => p.text || '').join('');
+  const u = body.usage || {};
+  const rt = u.output_tokens_details?.reasoning_tokens;
+  return {
+    text,
+    model: body.model || null,
+    id: body.id || null,
+    prompt_tokens: Number.isFinite(u.input_tokens) ? u.input_tokens : null,
+    completion_tokens: Number.isFinite(u.output_tokens) ? u.output_tokens : null,
+    reasoning_field: false,
+    reasoning_tokens: Number.isFinite(rt) ? rt : null,
+    reasoning_chars: reasoningText.length || null,
+    reasoning_blocks: reasoning.length || null,
+    // like chat completions: "stop" for a finished answer, otherwise the reason it is incomplete
+    finish_reason: body.status === 'completed' ? 'stop' : body.status === 'incomplete' ? body.incomplete_details?.reason || 'incomplete' : body.status || null
+  };
+}
+
 export function parseResponse(protocol, body) {
+  if (protocol === 'responses') return parseResponsesApi(body);
   if (protocol === 'gemini') {
     const cand = body.candidates?.[0] || {};
     const parts = cand.content?.parts || [];
@@ -117,7 +151,15 @@ export function parseResponse(protocol, body) {
 }
 
 // `extra`: additional request fields (e.g. reasoning_effort, thinking) used by `ccfp iq`.
-function requestBody(protocol, { model, system, prompt, maxTokens, temperature, extra }) {
+// `parts`: extra user content parts (Responses API only, e.g. the audio probe's input_audio).
+export function requestBody(protocol, { model, system, prompt, maxTokens, temperature, extra, parts }) {
+  if (protocol === 'responses') {
+    const content = [{ type: 'input_text', text: prompt }, ...(parts || [])];
+    const body = { model, instructions: system, input: [{ role: 'user', content }], store: false };
+    if (maxTokens) body.max_output_tokens = maxTokens;
+    if (temperature != null) body.temperature = temperature;
+    return extra ? { ...body, ...extra } : body;
+  }
   if (protocol === 'gemini') {
     const { generationConfig: extraGen, ...rest } = extra || {};
     const generationConfig = { ...(extraGen || {}) };
@@ -173,7 +215,7 @@ export async function callModel(opts) {
         break;
       }
       const json = JSON.parse(text);
-      const vendor = vendorError(json);
+      const vendor = vendorError(json, protocol);
       if (vendor) {
         lastError = vendor.message;
         if (vendor.retry) continue;
@@ -205,20 +247,23 @@ async function pool(tasks, concurrency) {
 export async function runProbe(options) {
   const {
     baseUrl, model, apiKey, protocol = 'openai', lang = 'en', quick = false, runs = 1, canary = 3,
-    concurrency = 4, maxTokens, temperature, timeoutMs, retries, fetchImpl, onProgress
+    concurrency = 4, maxTokens, temperature, timeoutMs, retries, fetchImpl, onProgress, audio = false, audioSeed
   } = options;
+  if (audio && protocol !== 'responses') throw new Error('--audio needs --api responses / --audio 需要 --api responses');
   const dataset = loadDataset();
   const set = probeSet(dataset, quick ? 'quick' : 'full');
   const url = endpointUrl(protocol, baseUrl, model);
   const system = SYSTEM[lang] || SYSTEM.en;
-  const call = (prompt) => callModel({ protocol, url, apiKey, model, system, prompt, maxTokens, temperature, timeoutMs, retries, fetchImpl });
+  const call = (prompt, parts) => callModel({ protocol, url, apiKey, model, system, prompt, parts, maxTokens, temperature, timeoutMs, retries, fetchImpl });
   const prompt = (q) => q[`prompt_${lang}`] || q.prompt_en;
 
   const groups = [
     ['claimed', set.self_declare],
     ['answers', [...set.knowledge, ...set.capability, ...set.behavior]]
   ];
-  const total = runs * groups.reduce((n, [, list]) => n + list.length, 0) + canary;
+  const audioSeedUsed = audio ? (Number.isFinite(audioSeed) ? audioSeed : Math.floor(Math.random() * 2 ** 31)) : null;
+  const audioTasks = audio ? buildAudioTasks(audioSeedUsed) : [];
+  const total = runs * groups.reduce((n, [, list]) => n + list.length, 0) + canary + audioTasks.length;
   let done = 0;
   const tick = () => onProgress && onProgress(++done, total);
 
@@ -241,6 +286,17 @@ export async function runProbe(options) {
     return meta;
   }), concurrency);
 
+  // audio probe: a fresh beep-count clip per task, answered with a number
+  let audioReport;
+  if (audioTasks.length) {
+    const clips = await pool(audioTasks.map((t) => async () => {
+      const { answer, meta } = await call(AUDIO_PROMPT[lang] || AUDIO_PROMPT.en, [audioPart(wav(beepClip(t.expected, t.freq)))]);
+      tick();
+      return { id: t.id, expected: t.expected, freq: t.freq, answer, pass: !meta.error && answerNumber(answer) === t.expected, meta };
+    }), concurrency);
+    audioReport = { seed: audioSeedUsed, clips };
+  }
+
   let host = baseUrl;
   try {
     const u = new URL(url);
@@ -257,7 +313,8 @@ export async function runProbe(options) {
     api: { protocol, endpoint: host, model, canary: canaryResults },
     claimed: runResults[0].claimed,
     answers: runResults[0].answers,
-    runs: runResults
+    runs: runResults,
+    ...(audioReport ? { audio: audioReport } : {})
   };
 }
 
@@ -270,13 +327,13 @@ export function probeParams(options, env = process.env) {
   const en = lang === 'en';
   const protocol = String(options.api || 'openai').toLowerCase();
   if (!PROTOCOLS.includes(protocol)) {
-    return { error: en ? 'Error: --api must be openai, anthropic or gemini' : '错误: --api 只能是 openai、anthropic 或 gemini' };
+    return { error: en ? 'Error: --api must be openai, responses, anthropic or gemini' : '错误: --api 只能是 openai、responses、anthropic 或 gemini' };
   }
   if (!options.baseUrl || !options.model) {
     return { error: en ? 'Error: --base-url and --model are required' : '错误: 必须提供 --base-url 和 --model' };
   }
   const keyEnv = options.apiKeyEnv || 'CCFP_API_KEY';
-  const fallback = { openai: ['OPENAI_API_KEY'], anthropic: ['ANTHROPIC_API_KEY'], gemini: ['GEMINI_API_KEY', 'GOOGLE_API_KEY'] }[protocol];
+  const fallback = { openai: ['OPENAI_API_KEY'], responses: ['OPENAI_API_KEY'], anthropic: ['ANTHROPIC_API_KEY'], gemini: ['GEMINI_API_KEY', 'GOOGLE_API_KEY'] }[protocol];
   const apiKey = env[keyEnv] || fallback.map((k) => env[k]).find(Boolean);
   if (!apiKey) {
     return {
@@ -284,6 +341,9 @@ export function probeParams(options, env = process.env) {
         ? `Error: no API key. Put it in the ${keyEnv} environment variable (the key is never written to the report).`
         : `错误: 没有 API key。请放在环境变量 ${keyEnv} 中（key 不会写进报告）。`
     };
+  }
+  if (options.audio && protocol !== 'responses') {
+    return { error: en ? 'Error: --audio needs --api responses (audio input is documented for the Responses API only)' : '错误: --audio 需要 --api responses（音频输入只在 Responses API 中提供）' };
   }
   const int = (v, d) => (v == null ? d : Math.max(0, parseInt(v, 10) || 0));
   return {
@@ -299,9 +359,30 @@ export function probeParams(options, env = process.env) {
       concurrency: Math.max(1, int(options.concurrency, 4)),
       maxTokens: options.maxTokens ? int(options.maxTokens) : undefined,
       temperature: options.temperature != null ? Number(options.temperature) : undefined,
-      timeoutMs: int(options.timeout, 120) * 1000
+      timeoutMs: int(options.timeout, 120) * 1000,
+      audio: !!options.audio,
+      audioSeed: options.audioSeed != null ? parseInt(options.audioSeed, 10) : undefined
     }
   };
+}
+
+// Every request failed: nothing was measured, so there is no verdict (empty answers would read as a downgrade).
+// `unsupported`: all failures are HTTP 404/405, i.e. the endpoint does not serve this protocol.
+export function failedProbe(report) {
+  const metas = [...(report.runs || []).flatMap((r) => Object.values(r.meta || {})), ...(report.api?.canary || [])];
+  if (!metas.length || !metas.every((m) => m.error)) return null;
+  return { first: String(metas[0].error).slice(0, 200), unsupported: metas.every((m) => /^HTTP 40[45]\b/.test(String(m.error))) };
+}
+
+export function failedProbeMessage(failed, protocol, lang) {
+  const en = lang === 'en';
+  const lines = [en ? `Every request failed (${failed.first}); no verdict.` : `所有请求都失败了（${failed.first}），不出结论。`];
+  if (failed.unsupported && protocol === 'responses') {
+    lines.push(en ? 'The endpoint does not serve the Responses API (/v1/responses): use --api openai.' : '该中转不支持 Responses API（/v1/responses），请改用 --api openai。');
+  } else if (failed.unsupported) {
+    lines.push(en ? 'Check --base-url and --api: the endpoint answered 404/405.' : '请检查 --base-url 和 --api：接口返回 404/405。');
+  }
+  return lines.join('\n');
 }
 
 export function printDrift(drift, lang, label = '') {
@@ -330,6 +411,12 @@ export async function probe(options) {
   const reportPath = options.report || 'ccfp-report.json';
   fs.writeFileSync(reportPath, JSON.stringify(report, null, 2), 'utf-8');
   console.error(en ? `Saved raw report to ${reportPath}` : `已保存原始报告: ${reportPath}`);
+  const failed = failedProbe(report);
+  if (failed) {
+    console.error(failedProbeMessage(failed, params.protocol, lang));
+    process.exitCode = 1;
+    return null;
+  }
 
   const dataset = loadDataset();
   const v = verifyReport(report, dataset, { baseline });

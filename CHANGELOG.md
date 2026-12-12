@@ -1,5 +1,16 @@
 # Changelog
 
+## 2.8.0 (2026-12-12)
+
+- GPT-6.3 Astra (`gpt-6.3-astra`, released 2026-12-11, knowledge cutoff 2026-05) in the identity table. Identities can carry the published `context`, `max_output`, `input` types and reasoning `efforts`; `ccfp models` shows them.
+- `ccfp probe`: the requested model (`--model`) drives the identity self-check too. Before, a backend that did not state its model id skipped the check and could score 100 while knowing nothing the requested model must know. Counted once when the self-declared identity fails the same check; a different self-declared identity is a note. Exact answers about two or more events dated at least two months after the requested model's official cutoff are a soft flag (−10; skipped when the claimed-cutoff check already fired). Events between the must-know horizon and the cutoff are reported as a note, not scored.
+- `--api responses` for `probe`, `iq` and `run`: OpenAI Responses API (`/v1/responses`, `instructions` + `input`, `store: false`), text from `output_text` parts, reasoning summaries, `usage.output_tokens_details.reasoning_tokens`, `incomplete_details.reason` as the finish reason, a 200 response with `status: "failed"` as an error; `resp_…` id note for GPT models; `OPENAI_API_KEY` fallback.
+- `ccfp probe --audio [--audio-seed n]` (experimental, Responses API only): three generated beep-count clips (16 kHz mono WAV, `input_audio` with a data URL), new for every seed. Scored only when the requested model is published with audio input: an endpoint that accepts the audio but cannot count is a soft flag (−10); rejected audio requests are a note.
+- `ccfp iq`: `--reasoning-effort` maps to `reasoning.effort` on the Responses API (`--thinking-budget` is refused there); an effort value the model does not list is sent with a warning. `--effort-check` (with high / xhigh / max) reruns the hard tasks at `low`; median reasoning tokens within 1.2× of each other give the soft flag `effort-ignored`, strong when an official `--baseline` with its own effort check differs 2× or more. `ccfp run` passes `effortCheck` from the `iq` options.
+- Fix: a long output cut by Gemini's `MAX_TOKENS` (or the Responses API's `max_output_tokens`) was reported as the model stopping by itself; finish reasons are compared case-insensitively.
+- `probe` and `run`: when every request fails, no verdict is given (empty answers used to read as a downgrade); HTTP 404/405 on every request on the Responses protocol suggests `--api openai`.
+- Dataset 2.8.0: knowledge probe `gpt63_release` (2026-12), not in the quick set. Reports, baselines and history from older datasets are not comparable.
+
 ## 2.7.0 (2026-12-08)
 
 - Identity table to December 2026: Gemini 4 Carbon / Neon / Hydrogen / Argon, GPT-6.2, MiniMax M4, Qwen4-Max, GLM-5.4, Mistral Large 4, the `deepseek-flash` alias. Corrected release months: Gemini 4 (2026-10), DeepSeek V4.1 (2026-09). Grok 4.7 cutoff 2026-05. Small Qwen checkpoints (`qwen-4b`) do not match Qwen 4.

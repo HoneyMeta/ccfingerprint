@@ -21,7 +21,7 @@
 </div>
 
 > [!TIP]
-> **v2.7 支持 2026 年底的新模型：** 认得 Gemini 4（Carbon / Neon / Hydrogen / Argon）、GPT-6.2、MiniMax M4、Qwen4-Max、GLM-5.4、Mistral Large 4；`--api gemini` 直连 Google 原生接口；MiniMax 官方接口不再被误报为中转；新命令 `ccfp models` 查看模型身份表。[看详情 →](#-更新日志)
+> **v2.8 支持 GPT-6.3 Astra：** 认得 `gpt-6.3-astra`（2026-12-11 发布，知识截止 2026-05）；新增 `--api responses` 走 OpenAI Responses API；实验性的 `--audio` 音频探针（只有原生音频模型才能数出音频里的蜂鸣声，中转拿 GPT-6.2 或纯文本模型冒充 6.3 会露馅）；请求的模型本身也要通过知识自检，后端不自报名字也逃不掉；`ccfp iq --effort-check` 检查中转有没有忽略 reasoning effort。[看详情 →](#-更新日志)
 
 **你是不是经常感觉 AI 模型"降智"了？怀疑实际使用的模型被偷偷替换，并非服务商所宣称的那个？**
 
@@ -118,7 +118,16 @@ ccfp probe --api gemini --base-url https://generativelanguage.googleapis.com --m
 # MiniMax：OpenAI 兼容接口或 Anthropic 兼容接口
 ccfp probe --base-url https://api.minimax.io/v1 --model MiniMax-M4
 ccfp probe --api anthropic --base-url https://api.minimax.io/anthropic --model MiniMax-M4
+
+# GPT-6.3 Astra：OpenAI Responses API（/v1/responses），加实验性的音频探针
+ccfp probe --api responses --base-url https://relay.example.com/v1 --model gpt-6.3-astra --quick --audio
 ```
+
+**GPT-6.3 Astra 怎么测**：它的知识截止是 2026-05，和 GPT-6.2 只差几个月，单靠知识题分不开 6.3 和 6.2，能分开的是更老、更便宜的模型。
+真正的区分点是音频：GPT-6.3 是 OpenAI 第一个能直接听音频的模型。`--audio`（需要 `--api responses`）每次生成 3 段新的蜂鸣音频，
+问“有几声蜂鸣”。中转接受了音频却数不对，说明音频被丢掉了或后端不是原生音频模型，记为软疑点；中转直接拒绝音频请求则只作提示
+（“中转不转发音频”和“后端不支持音频”分不开）。这一项还没有在官方接口上实测过，所以标为实验性，不会单独定案。
+中转不支持 `/v1/responses` 时 ccfp 会直接提示改用 `--api openai`，不出结论。
 
 `--base-url` 写到 `/v1`（或 `/v4`、`/v1beta/openai`）或只写域名都行。不确定 ccfp 认不认得某个模型？`ccfp models <模型 ID>`
 会显示它被识别成哪个模型、发布月份、知识截止、应当知道哪些事件，以及厂商官方接口的响应 id 格式。原始报告存到 `ccfp-report.json`（`--report` 可改），鉴定结论存到 `ccfp-verdict.md`。
@@ -174,7 +183,8 @@ ccfp iq --base-url https://relay.example.com/v1 --model gpt-5.5 --seed 123456 --
 
 - **最可靠的用法是和官方 API 对比**：用同一个 `--seed` 在官方接口和中转上各跑一次，再用 `--baseline` 比较得分、难题正确率、推理 token、长上下文和输出速度。没有基准时，只对前沿模型名（GPT-5 及以后、o 系列、Claude、Gemini 2.5 Pro/3、Grok 4、DeepSeek、Qwen 3 等）给绝对判断；mini / nano / flash / haiku 这类轻量模型只做记录。
 - **题量**：`--level quick` 12 题、`standard` 23 题（默认）、`full` 46 题，另加 1 个长上下文请求（`--context 0` 关闭，`--context 128k` 改长度）。
-- **推理参数**：`--reasoning-effort high` 三种协议都能用：OpenAI 兼容接口发 `reasoning_effort`（OpenAI、MiniMax、Qwen 等），Anthropic 协议发 `output_config.effort` 并开启自适应思考（Claude 4.7 起只接受这种方式），`--api gemini` 发 `thinkingLevel`。`--thinking-budget 8000` 只用于老的 Claude 模型和 Gemini 2.5。不加就用接口默认值。
+- **推理参数**：`--reasoning-effort high` 各协议都能用：OpenAI 兼容接口发 `reasoning_effort`（OpenAI、MiniMax、Qwen 等），`--api responses` 发 `reasoning.effort`，Anthropic 协议发 `output_config.effort` 并开启自适应思考（Claude 4.7 起只接受这种方式），`--api gemini` 发 `thinkingLevel`。`--thinking-budget 8000` 只用于老的 Claude 模型和 Gemini 2.5。不加就用接口默认值。给的值不在该模型的官方列表里（如 GPT-6.3 只有 low / medium / high / xhigh / max）会提醒，但照样发送。
+- **中转有没有忽略推理强度**：`--reasoning-effort max --effort-check` 会把难题再用 `low` 跑一遍，对比两次的推理 token。两者几乎一样，说明中转可能把 reasoning effort 丢掉或固定了（软疑点；有官方基准且官方相差 2 倍以上时为强疑点）。
 - **网页版自测**（ChatGPT 网页版等）：`ccfp iq --sheet` 生成题单并打印 seed；整段粘贴给对方，把完整回复存成文件，再运行 `ccfp iq --grade reply.txt --seed <seed> --model <你选的模型>`。网页版拿不到 token 数据，只看正确率；请让它不要用代码工具。
 - 输出：`ccfp-iq.json`（原始报告，`--from` 可重新评分）、`ccfp-iq.md`，可加 `--html`、`--json`；`--fail-under 70`、`--fail-on-downgrade` 用于 CI。
 - 单次结果有抽样误差，一两道题的差别说明不了什么；结论里的“强”信号才是硬证据。
@@ -305,7 +315,23 @@ Skill 文件设置了 `disable-model-invocation: true`，只有你主动调用�
 
 ## 🆕 更新日志
 
-### v2.7
+### v2.8
+
+- **GPT-6.3 Astra**（`gpt-6.3-astra`，2026-12-11 发布，官方知识截止 2026-05）进入模型身份表，并附官方公布的上下文窗口（1,050,000）、
+  最大输出（128,000）、输入类型（文本、图片、音频）和 reasoning effort 档位，`ccfp models gpt-6.3-astra` 可以看到。
+- **请求的模型也要过知识自检**：以前只有模型自报了名字才做“该模型应当知道哪些事件”的检查，后端不报名字、对知识题一律答“不知道”就能拿满分。
+  现在你请求的模型（`--model`）本身就要通过这项检查；自报的名字和请求的不一样只作提示（新模型常不知道自己叫什么）。
+  准确答出官方知识截止两个月以后的事件（至少 2 个）记为软疑点：中转加了联网搜索，或后端是别的模型。
+- **`--api responses`**：OpenAI Responses API（`/v1/responses`），`probe`、`iq`、`run` 都能用；读取 `reasoning_tokens`、`incomplete` 状态，
+  响应 id 不是 `resp_…` 时提示中转做了协议转换。中转不支持这个接口时直接说明，不出结论。
+- **`ccfp probe --audio`（实验性）**：3 段每次新生成的蜂鸣音频（16 kHz WAV），只有原生音频模型能数对。
+- **`ccfp iq --effort-check`**：对比 `low` 与所选 reasoning effort 下难题的推理 token，发现忽略推理强度的中转。
+- **修复**：Gemini 长输出被 `MAX_TOKENS` 截断时，被误报为“模型自己提前结束”，现在按长度上限处理（Responses API 的 `max_output_tokens` 同样）。
+- 所有请求都失败时（地址或协议填错），`probe` 和 `run` 不再给出“疑似降智”的结论，而是报错并提示原因。
+- 数据集 2.8.0，新增知识题 `gpt63_release`（2026-12）。用旧数据集记录的基准和历史不能直接对比，请重新录一份。
+
+<details>
+<summary><b>v2.7：Gemini 4、GPT-6.2、MiniMax M4、<code>--api gemini</code></b></summary>
 
 - **模型身份表更新到 2026 年 12 月**：Gemini 4 Carbon / Neon / Hydrogen / Argon、GPT-6.2（Astra / Sol）、MiniMax M4、
   Qwen4-Max、GLM-5.4、Mistral Large 4，以及 `deepseek-flash` 别名。更正了 Gemini 4（2026-10）和 DeepSeek V4.1（2026-09）
@@ -323,6 +349,8 @@ Skill 文件设置了 `disable-model-invocation: true`，只有你主动调用�
   返回的 `model` 字段只作提示。
 - **`ccfp models [id]`**：查看模型身份表，或某个模型 ID 被识别成什么。
 - 数据集 2.7.0，新增 4 道知识题（2026 年 9–11 月）。用旧数据集记录的基准和历史不能直接对比，请重新录一份。
+
+</details>
 
 <details>
 <summary><b>v2.6：<code>ccfp iq</code> 专门检测降智</b></summary>

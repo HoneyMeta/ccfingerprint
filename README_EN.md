@@ -22,9 +22,11 @@ context behind an API relay: one command tells you.</p>
 </div>
 
 > [!TIP]
-> **New in v2.7: the models of late 2026.** Gemini 4 (Carbon / Neon / Hydrogen / Argon), GPT-6.2, MiniMax M4,
-> Qwen4-Max, GLM-5.4 and Mistral Large 4 are recognised; `--api gemini` talks to Google's native API; MiniMax's own
-> endpoints no longer trigger false relay notes; `ccfp models` shows the identity table. [Read more →](#-changelog)
+> **New in v2.8: GPT-6.3 Astra.** `gpt-6.3-astra` (released 2026-12-11, knowledge cutoff 2026-05) is recognised;
+> `--api responses` talks to the OpenAI Responses API; an experimental `--audio` probe sends generated beep clips that
+> only an audio-native model can count, so GPT-6.2 or a text-only model sold as 6.3 shows; the requested model itself
+> must pass the knowledge self-check even when the backend never names itself; `ccfp iq --effort-check` spots relays
+> that ignore reasoning effort. [Read more →](#-changelog)
 
 **Ever feel like your AI assistant suddenly got "dumber"? Suspect the model was secretly swapped and isn't actually what the provider claims?**
 
@@ -122,7 +124,19 @@ ccfp probe --api gemini --base-url https://generativelanguage.googleapis.com --m
 # MiniMax, OpenAI-compatible or Anthropic-compatible endpoint
 ccfp probe --base-url https://api.minimax.io/v1 --model MiniMax-M4 --lang en
 ccfp probe --api anthropic --base-url https://api.minimax.io/anthropic --model MiniMax-M4 --lang en
+
+# GPT-6.3 Astra over the OpenAI Responses API (/v1/responses), with the experimental audio probe
+ccfp probe --api responses --base-url https://relay.example.com/v1 --model gpt-6.3-astra --quick --audio --lang en
 ```
+
+**Testing GPT-6.3 Astra**: its knowledge cutoff (2026-05) is only months away from GPT-6.2, so knowledge probes catch
+older or cheaper backends but cannot separate 6.3 from 6.2. Audio can: GPT-6.3 is OpenAI's first model with native
+audio input. `--audio` (needs `--api responses`) sends three freshly generated beep clips and asks how many beeps
+each has. An endpoint that accepts the audio but cannot count is a soft flag (the audio was dropped or the backend
+is not audio-native); an endpoint that rejects audio requests is only a note, because a relay that does not forward
+audio and a backend without audio input look the same. The probe has not been run against the official API yet, so
+it is experimental and never decides a verdict on its own. If the relay has no `/v1/responses`, ccfp says so and
+suggests `--api openai` instead of scoring empty answers.
 
 `--base-url` may end in `/v1` (or `/v4`, `/v1beta/openai`) or be just the host. Not sure whether ccfp knows a
 model? `ccfp models <id>` shows how the id resolves: release month, knowledge cutoff, the events it must know and the
@@ -179,7 +193,8 @@ A "downgrade" is usually one of the following, and each has a signal `ccfp iq` m
 
 - **Strongest against the official API**: run the same `--seed` on the official endpoint and on the relay, then `--baseline` compares score, hard-task pass rate, reasoning tokens, long context and output speed. Without a baseline, absolute judgments are made only for frontier model names (GPT-5 and later, o-series, Claude, Gemini 2.5 Pro / 3, Grok 4, DeepSeek, Qwen 3 …); light models (mini, nano, flash, haiku …) are only recorded.
 - **Size**: `--level quick` 12 tasks, `standard` 23 (default), `full` 46, plus one long-context request (`--context 0` to skip, `--context 128k` to change the size).
-- **Reasoning settings**: `--reasoning-effort high` works on every protocol: `reasoning_effort` (OpenAI-compatible: OpenAI, MiniMax, Qwen …), `output_config.effort` plus adaptive thinking (Anthropic; Claude 4.7+ accepts only this), `thinkingLevel` (`--api gemini`). `--thinking-budget 8000` is for older Claude models and Gemini 2.5 only. Otherwise the endpoint's defaults apply.
+- **Reasoning settings**: `--reasoning-effort high` works on every protocol: `reasoning_effort` (OpenAI-compatible: OpenAI, MiniMax, Qwen …), `reasoning.effort` (`--api responses`), `output_config.effort` plus adaptive thinking (Anthropic; Claude 4.7+ accepts only this), `thinkingLevel` (`--api gemini`). `--thinking-budget 8000` is for older Claude models and Gemini 2.5 only. Otherwise the endpoint's defaults apply. A value the model does not list (GPT-6.3: low / medium / high / xhigh / max) is sent with a warning.
+- **Does the relay honour reasoning effort?** `--reasoning-effort max --effort-check` reruns the hard tasks at `low` and compares reasoning tokens. About the same at both settings means the relay may drop or pin the parameter (soft; strong when an official baseline differs 2× or more).
 - **Chat apps** (e.g. the ChatGPT web app): `ccfp iq --sheet` writes the sheet and prints the seed; paste it, save the whole reply, then `ccfp iq --grade reply.txt --seed <seed> --model <the model you picked>`. Without token data only accuracy is scored; ask it not to use code tools.
 - Output: `ccfp-iq.json` (raw; re-score with `--from`), `ccfp-iq.md`, optional `--html` / `--json`; `--fail-under 70` and `--fail-on-downgrade` for CI.
 - A single run has sampling noise; one or two tasks prove nothing. The **strong** findings are the hard evidence.
@@ -310,7 +325,31 @@ Skill files set `disable-model-invocation: true`, so the probe only runs when yo
 
 ## 🆕 Changelog
 
-### v2.7
+### v2.8
+
+- **GPT-6.3 Astra** (`gpt-6.3-astra`, released 2026-12-11, official knowledge cutoff 2026-05) in the identity table,
+  with its published context window (1,050,000), output limit (128,000), input types (text, image, audio) and
+  reasoning-effort values; `ccfp models gpt-6.3-astra` shows them.
+- **The requested model drives the identity check**: before, the "events this model must know" check ran only when
+  the backend named itself, so a backend that answered "I don't know" to every knowledge probe and gave no id scored
+  100. Now the model you request (`--model`) must pass it; a different self-declared name is only a note (new models
+  often do not know their own name). Exact answers about two or more events dated two months or more after the
+  official cutoff are a soft flag: the relay adds web search, or the backend is another model.
+- **`--api responses`**: the OpenAI Responses API (`/v1/responses`) for `probe`, `iq` and `run`; reasoning tokens,
+  `incomplete` status, a note when response ids are not `resp_…`. A relay without the endpoint gets a clear message
+  instead of a verdict.
+- **`ccfp probe --audio` (experimental)**: three freshly generated beep clips (16 kHz WAV) that only an audio-native
+  model can count.
+- **`ccfp iq --effort-check`**: reasoning tokens of the hard tasks at `low` vs the requested effort, to spot relays
+  that ignore the setting.
+- **Fix**: a Gemini long output cut by `MAX_TOKENS` was reported as the model stopping by itself; it now counts as a
+  length cap (so does the Responses API's `max_output_tokens`).
+- When every request fails (wrong URL or protocol), `probe` and `run` report the error instead of a "downgrade" verdict.
+- Dataset 2.8.0 with the knowledge probe `gpt63_release` (2026-12). Baselines and history recorded with an older
+  dataset are not comparable: record new ones.
+
+<details>
+<summary><b>v2.7: Gemini 4, GPT-6.2, MiniMax M4, <code>--api gemini</code></b></summary>
 
 - **Identity table to December 2026**: Gemini 4 Carbon / Neon / Hydrogen / Argon, GPT-6.2 (Astra / Sol), MiniMax M4,
   Qwen4-Max, GLM-5.4, Mistral Large 4 and the `deepseek-flash` alias. Corrected release months for Gemini 4 (2026-10)
@@ -330,6 +369,8 @@ Skill files set `disable-model-invocation: true`, so the probe only runs when yo
 - **`ccfp models [id]`**: the identity table, or how one id resolves.
 - Dataset 2.7.0 with four new knowledge probes (Sep–Nov 2026). Baselines and history recorded with an older dataset
   are not comparable: record new ones.
+
+</details>
 
 <details>
 <summary><b>v2.6: <code>ccfp iq</code>, a dedicated downgrade check</b></summary>

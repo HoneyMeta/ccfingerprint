@@ -1,6 +1,7 @@
 import fs from 'fs';
 import { loadDataset, probeSet } from './init.js';
 import { renderHtml } from './html.js';
+import { scoreAudio } from './audio.js';
 
 // ---------- answer normalization & checking ----------
 
@@ -187,6 +188,20 @@ export function identitySelfCheck(identity, knowledge) {
   return null;
 }
 
+// Around an official cutoff: events between the must-know horizon and the cutoff (known or not, for information),
+// and events answered exactly that are dated two or more months after the cutoff (an official endpoint without
+// tools should not know them).
+export function cutoffWindow(identity, knowledge) {
+  const cutoff = monthValue(identity.cutoff);
+  const horizon = knowledgeHorizon(identity);
+  const near = knowledge.filter((k) => monthValue(k.date) > horizon && monthValue(k.date) <= cutoff);
+  return {
+    near: near.length,
+    nearKnown: near.filter((k) => k.known).length,
+    after: knowledge.filter((k) => k.pass && monthValue(k.date) >= cutoff + 2).map((k) => k.id)
+  };
+}
+
 // Scores one set of answers (one run). verifyReport() combines runs and API-level signals.
 export function scoreRun(report, dataset) {
   const answers = report.answers || {};
@@ -210,6 +225,13 @@ export function scoreRun(report, dataset) {
 
   const identity = findIdentity(claimed.model_id, dataset);
   const identityMismatch = identitySelfCheck(identity, knowledge);
+  // `ccfp probe`: the model that was requested (and paid for) must know what that model knows, whether or not
+  // the backend names itself. Counted once when the self-declared identity already failed the same check.
+  const requestedIdentity = findIdentity(report.api?.model, dataset);
+  const requestedMismatch = requestedIdentity && !(identityMismatch && identityMismatch.label === requestedIdentity.label)
+    ? identitySelfCheck(requestedIdentity, knowledge)
+    : null;
+  const knowledgeWindow = requestedIdentity?.cutoff ? cutoffWindow(requestedIdentity, knowledge) : null;
 
   // consistency: claimed cutoff vs demonstrated knowledge
   const claimedCutoffM = monthValue(claimed.knowledge_cutoff);
@@ -227,8 +249,15 @@ export function scoreRun(report, dataset) {
   if (identityMismatch) {
     flags.push(`自称 ${claimed.model_id}（${identityMismatch.label}），却不知道 ${identityMismatch.horizon} 之前 ${identityMismatch.expected} 个事件中的 ${identityMismatch.missed.length} 个——真实知识比该模型旧（强身份疑点）/ claims to be ${identityMismatch.label} but misses ${identityMismatch.missed.length}/${identityMismatch.expected} events it should know`);
   }
+  if (requestedMismatch) {
+    flags.push(`请求的是 ${report.api.model}（${requestedMismatch.label}${requestedIdentity.cutoff ? `，官方知识截止 ${requestedIdentity.cutoff}` : ''}），却不知道 ${requestedMismatch.horizon} 之前 ${requestedMismatch.expected} 个事件中的 ${requestedMismatch.missed.length} 个：后端的知识比该模型旧（强身份疑点）/ requested ${requestedMismatch.label} but the backend misses ${requestedMismatch.missed.length}/${requestedMismatch.expected} events that model must know: its knowledge is older`);
+  }
   if (knowsLater) {
     flags.push('知道的事件晚于自称的知识截止日期（可能联网/身份不符）/ knows events later than its claimed cutoff');
+  }
+  const pastCutoff = !knowsLater && knowledgeWindow && knowledgeWindow.after.length >= 2;
+  if (pastCutoff) {
+    flags.push(`准确答出了 ${requestedIdentity.label} 官方知识截止（${requestedIdentity.cutoff}）两个月之后的 ${knowledgeWindow.after.length} 个事件（${knowledgeWindow.after.join(', ')}）：中转加了联网搜索，或后端是别的模型（软信号）/ knows ${knowledgeWindow.after.length} events dated after the official cutoff of ${requestedIdentity.label}: the relay adds web search, or the backend is another model (soft)`);
   }
   if (overclaimsCutoff) {
     flags.push(`自称知识截止 ${claimed.knowledge_cutoff}，却不知道其前的大部分探针事件（可能高报身份）/ claims a later cutoff than it can demonstrate`);
@@ -244,15 +273,20 @@ export function scoreRun(report, dataset) {
   let confidence = 100;
   confidence -= fabrications.length * 8;
   confidence -= Math.round((1 - capRatio) * 40);
-  if (identityMismatch) confidence -= 30;
+  if (identityMismatch || requestedMismatch) confidence -= 30;
   if (knowsLater) confidence -= 15;
+  if (pastCutoff) confidence -= 10;
   if (overclaimsCutoff) confidence -= 10;
   confidence = Math.max(0, Math.min(100, confidence));
-  const { level, conclusion } = conclude(confidence, capDowngrade || !!identityMismatch);
+  const { level, conclusion } = conclude(confidence, capDowngrade || !!identityMismatch || !!requestedMismatch);
 
   return {
     claimed,
     identity,
+    requestedIdentity,
+    requestedMismatch,
+    knowledgeWindow,
+    pastCutoff,
     knowledge,
     capability,
     capRatio,
@@ -308,6 +342,7 @@ export function expectedIdFormat(protocol, identity) {
   const label = identity?.label || '';
   if (protocol !== 'gemini' && /^MiniMax/.test(label)) return { re: /^[0-9a-f]{32}$/i, desc: '32-hex (MiniMax)' };
   if (protocol === 'anthropic' && /^Claude/.test(label)) return { re: /^msg_/, desc: 'msg_… (Anthropic)' };
+  if (protocol === 'responses' && /^GPT/.test(label)) return { re: /^resp_/, desc: 'resp_… (OpenAI Responses)' };
   return null;
 }
 
@@ -378,6 +413,16 @@ export function analyzeApi(report, scoredRuns, dataset) {
   if (calls.some((c) => c.reasoning_field) && !REASONING_CONTENT_FAMILIES.test(requestedIdentity?.label || '')) {
     notes.push('响应带有 reasoning_content 字段（DeepSeek/Qwen/MiniMax 风格，也可能是中转改写）/ responses carry a reasoning_content field (DeepSeek/Qwen/MiniMax style, or added by the relay)');
   }
+  // models often misname themselves (a new model trained before its own name existed), so this is only a note
+  const selfIds = [...new Set(runs.map((r) => findIdentity(r.claimed?.model_id, dataset)).filter(Boolean))];
+  const otherSelf = selfIds.filter((b) => requestedIdentity && b.label !== requestedIdentity.label && !officialRoute(requestedIdentity, b));
+  if (otherSelf.length) {
+    notes.push(`模型自称 ${otherSelf.map((b) => b.label).join(', ')}，请求的是 ${requestedIdentity.label}；新模型常不知道自己的名字，仅供参考 / the model calls itself ${otherSelf.map((b) => b.label).join(', ')} while ${requestedIdentity.label} was requested; new models often do not know their own name, so this is only a note`);
+  }
+  const win = scoredRuns[0]?.knowledgeWindow;
+  if (win && win.near) {
+    notes.push(`${requestedIdentity.label} 官方知识截止 ${requestedIdentity.cutoff}：截止前几个月的 ${win.near} 个事件知道 ${win.nearKnown} 个（训练数据稀薄，不计分）/ official cutoff ${requestedIdentity.cutoff}: knows ${win.nearKnown} of ${win.near} events from the last months before it (thin training data, not scored)`);
+  }
 
   return {
     protocol: api.protocol,
@@ -399,6 +444,8 @@ export function analyzeApi(report, scoredRuns, dataset) {
     notes
   };
 }
+
+const api0 = (report, dataset) => findIdentity(report.api?.model, dataset)?.label || report.api?.model || '-';
 
 // Compare a suspect report with a reference report taken from the official API (same dataset/lang/probe set).
 export function compareBaseline(report, baseline, dataset) {
@@ -444,7 +491,7 @@ export function compareBaseline(report, baseline, dataset) {
 export function verifyReport(report, dataset, options = {}) {
   const ds = probeSet(dataset, report.probe_set);
   const runs = Array.isArray(report.runs) && report.runs.length ? report.runs : [report];
-  const scored = runs.map((r) => scoreRun({ claimed: r.claimed || report.claimed, answers: r.answers || {} }, ds));
+  const scored = runs.map((r) => scoreRun({ claimed: r.claimed || report.claimed, answers: r.answers || {}, api: report.api }, ds));
   // a relay that rotates models is judged by its worst run
   const worst = scored.reduce((w, s) => (s.confidence < w.confidence ? s : w), scored[0]);
   const v = { ...worst, flags: [...worst.flags], probeSet: report.probe_set || 'full' };
@@ -453,7 +500,7 @@ export function verifyReport(report, dataset, options = {}) {
   }
 
   let confidence = worst.confidence;
-  let blocked = worst.capDowngrade || !!worst.identityMismatch;
+  let blocked = worst.capDowngrade || !!worst.identityMismatch || !!worst.requestedMismatch;
 
   if (report.api) {
     const api = analyzeApi(report, scored, ds);
@@ -479,6 +526,22 @@ export function verifyReport(report, dataset, options = {}) {
     }
     if (api.errorRate > 0.2) {
       v.flags.push(`${api.errors}/${api.calls} 个请求失败，结果不完整，请重跑 / ${api.errors}/${api.calls} requests failed; the result is incomplete, re-run it`);
+    }
+  }
+
+  if (report.audio) {
+    const a = scoreAudio(report.audio, findIdentity(report.api?.model, dataset));
+    v.audio = a;
+    const notes = v.api?.notes;
+    if (a.status === 'hears') {
+      notes?.push(`音频探针（实验性）${a.passed}/${a.total}：后端能听到音频（任何原生音频模型都能做到，不证明是哪个模型）/ audio probe (experimental) ${a.passed}/${a.total}: the backend hears audio (any audio-native model can; it does not prove which)`);
+    } else if (a.status === 'rejected') {
+      notes?.push(`音频探针（实验性）：${a.total} 个音频请求全部被拒绝（${a.clips[0]?.error || 'error'}）；中转不转发音频和后端不支持音频无法区分，不计分 / audio probe (experimental): all ${a.total} audio requests were rejected; a relay that drops audio and a backend without audio input look the same, not scored`);
+    } else if (a.status === 'deaf' && a.applies) {
+      confidence -= 10;
+      v.flags.push(`接口接受了音频，却数不出蜂鸣声（${a.passed}/${a.total}）：中转丢弃了音频，或后端不是原生音频模型；${api0(report, dataset)} 官方支持音频输入（实验性，软信号）/ the endpoint accepted audio but could not count the beeps (${a.passed}/${a.total}): the relay drops the audio or the backend is not audio-native, while ${api0(report, dataset)} takes audio input (experimental, soft)`);
+    } else if (a.status === 'deaf') {
+      notes?.push(`音频探针（实验性）${a.passed}/${a.total}：后端听不到音频；身份表没有记载 ${report.api?.model || '-'} 支持音频输入，不计分 / audio probe (experimental) ${a.passed}/${a.total}: the backend does not hear audio; the identity table does not list audio input for this model, not scored`);
     }
   }
 
@@ -527,6 +590,10 @@ export function verdictJson(v, dataset) {
     capability: { ratio: Number(v.capRatio.toFixed(3)), label: v.capLabel, downgrade: v.capDowngrade, failed: v.capability.filter((c) => !c.pass).map((c) => c.id) },
     knowledge: { latest_known: v.cutoff.latestKnown, earliest_unknown: v.cutoff.earliestUnknown, fabricated: v.fabrications.map((f) => f.id) },
     identity_mismatch: v.identityMismatch,
+    requested_identity: v.requestedIdentity ? v.requestedIdentity.label : null,
+    requested_identity_mismatch: v.requestedMismatch || null,
+    past_cutoff: v.pastCutoff ? v.knowledgeWindow.after : null,
+    audio: v.audio || null,
     runs: v.runs || null,
     api: v.api || null,
     baseline: v.baseline || null,
@@ -600,6 +667,15 @@ export function renderVerdict(v, dataset) {
     lines.push('');
     for (const n of a.notes) lines.push(`- ℹ ${n}`);
     if (a.notes.length) lines.push('');
+  }
+
+  if (v.audio && v.audio.total) {
+    const a = v.audio;
+    lines.push(`## 音频探针（实验性）/ Audio probe (experimental) · seed ${a.seed ?? '-'}`);
+    lines.push('| 片段 | 蜂鸣数 | 回答 | 通过 |');
+    lines.push('|------|--------|------|------|');
+    for (const c of a.clips) lines.push(`| ${c.id} | ${c.expected} | ${c.error ? `error: ${String(c.error).slice(0, 60)}` : String(c.answer ?? '').replace(/\s+/g, ' ').slice(0, 40) || '-'} | ${yn(c.pass)} |`);
+    lines.push('');
   }
 
   if (v.baseline) {
