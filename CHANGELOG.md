@@ -1,5 +1,13 @@
 # Changelog
 
+## 2.9.0 (2026-12-13)
+
+- Self-test record: `ccfp verify` and `ccfp probe` write `ccfp-records/<YYYYMMDD-HHmmss>-<model>.md` next to `--output` (local time, `-2`, `-3` … on a clash) with the verdict, the score breakdown (start at 100, every deduction with its reason, `v.deductions`) and the whole process: every question, the model's answer (one line, 300 characters, 120 when the text would pass 12,000), the reference answer and ccfp's mark. The directory gets `.gitignore` and `.ignore` (`*`) on first use, because the files carry reference answers. `--record <file>` sets the path, `--no-record` turns it off; a write error is a warning, never a failed verdict. `--json` output gains `record`.
+- Cross-check text: for a `/fingerprint` report, `ccfp verify` ends with "自测结果和过程在 <path>，复制下面文字到其它模型（如 Claude Code、ChatGPT、Antigravity 等）可进行交叉判断。" (English: "The self-test result and process are at <path>. Copy the text below into another model (e.g. Claude Code, ChatGPT, Antigravity) for a cross-check.") and the text between two `========` lines. The reviewer gets the claimed identity, the identity-table entry, the requested model for probe reports, every question / answer / reference / mark and the signature, but not ccfp's score, verdict or flags, and is asked to reply as `CCFP-CROSSCHECK v1`. Answers are defused (no code fences, no delimiter lookalikes). `--no-crosscheck` keeps it in the file only; `ccfp probe` prints one pointer line unless `--crosscheck` is given.
+- `/fingerprint` prompt: the closing step tells the assistant to show the verdict, repeat the notice and pass the text on in one code block word for word, without doing the cross-check itself; new rule: an earlier run's output in the same conversation invalidates the run; earlier records and verdicts are named among the files not to read. Re-run `ccfp init` after upgrading.
+- Scoring: month checks return `'partial'` only for a stated month at most 3 months off and `'year'` for the right year with no month. A year-only answer is neither known nor fabricated (it used to count as known, so an old model guessing "2026" for every unknown release could pass as a newer one); a right year with a month further off is wrong. `knowsLater` uses exact answers only.
+- `ccfp verify` follows the report's `lang` when `--lang` is not given.
+
 ## 2.8.0 (2026-12-12)
 
 - GPT-6.3 Astra (`gpt-6.3-astra`, released 2026-12-11, knowledge cutoff 2026-05) in the identity table. Identities can carry the published `context`, `max_output`, `input` types and reasoning `efforts`; `ccfp models` shows them.

@@ -22,11 +22,11 @@ context behind an API relay: one command tells you.</p>
 </div>
 
 > [!TIP]
-> **New in v2.8: GPT-6.3 Astra.** `gpt-6.3-astra` (released 2026-12-11, knowledge cutoff 2026-05) is recognised;
-> `--api responses` talks to the OpenAI Responses API; an experimental `--audio` probe sends generated beep clips that
-> only an audio-native model can count, so GPT-6.2 or a text-only model sold as 6.3 shows; the requested model itself
-> must pass the knowledge self-check even when the backend never names itself; `ccfp iq --effort-check` spots relays
-> that ignore reasoning effort. [Read more →](#-changelog)
+> **New in v2.9: a record of every self-test, and a cross-check by another model.** Each `/fingerprint` run saves the verdict
+> and the whole process (every question, the model's own answer, the reference answer, ccfp's mark and how the score was
+> reached) to a timestamped file in `ccfp-records/`. The assistant then tells you where the file is and gives you a block of
+> text to paste into another model (e.g. Claude Code, ChatGPT, Antigravity) for a second opinion. Also fixed: an answer
+> that gets only the year right no longer counts as knowing the event. [Details →](#-self-test-record-and-cross-check)
 
 **Ever feel like your AI assistant suddenly got "dumber"? Suspect the model was secretly swapped and isn't actually what the provider claims?**
 
@@ -81,9 +81,40 @@ Once installed, type **`/fingerprint`** in your AI assistant (**`$fingerprint`**
 1. answer every probe from its built-in knowledge;
 2. write `ccfp-report.json`;
 3. **run `ccfp verify ccfp-report.json` itself** (falling back to `npx -y github:HoneyMeta/ccfingerprint verify …`);
-4. show you the deterministic verdict.
+4. show you the deterministic verdict;
+5. tell you **which file holds the result and the process** (`ccfp-records/<time>-<model>.md`);
+6. give you a **cross-check text** to paste into another model (e.g. Claude Code, ChatGPT, Antigravity) for a second opinion.
 
 > If an assistant cannot run terminal commands, the model writes `ccfp-report.json` and asks you to run `ccfp verify ccfp-report.json` manually.
+
+After upgrading from an older version, run `ccfp init` again so the assistant follows the new closing steps.
+
+### 🔁 Self-test record and cross-check
+
+Besides `ccfp-verdict.md`, every `ccfp verify` writes a self-test record:
+
+| File | What is in it |
+|------|---------------|
+| `ccfp-verdict.md` | The verdict (probe ids and marks only, no questions or answers); overwritten each time |
+| `ccfp-records/<YYYYMMDD-HHmmss>-<model>.md` | The verdict + **how the score was reached** (start at 100, each deduction) + **the whole process**: every question, the model's own answer, the reference answer and ccfp's mark. A new file each run |
+
+The second part of the record is also the cross-check text, and the command prints it at the end:
+
+```text
+The self-test result and process are at /your/project/ccfp-records/20261213-221530-claude-opus-5-5.md. Copy the text below into another model (e.g. Claude Code, ChatGPT, Antigravity) for a cross-check.
+Prefer a model that is not served through the endpoint or account under test. The text contains reference answers, so start a new chat before running the fingerprint again.
+
+======== ccfp cross-check text (copy from the next line and paste it into another model) ========
+You are an independent reviewer. Below is every question and answer from another AI model (the "tested model") …
+…
+======== end of the cross-check text ========
+```
+
+- **What the reviewer sees:** the claimed identity, the identity table's release month and official cutoff for that model, every question with the answer, the reference answer and ccfp's mark, and the style signature. It does **not** see ccfp's score, verdict or flags, so it cannot simply agree with them. It replies in a fixed format (`CCFP-CROSSCHECK v1`): disagreements with the marks, the real knowledge boundary, whether the identity fits, and its own verdict.
+- **Use a different source:** ideally another vendor's model, or at least not the relay or account under test. The reviewer's training data may be older than the probes; the text tells it that not having heard of something is not fabrication, and to go by the reference answers.
+- **If they disagree:** take the more cautious verdict and get hard evidence with `ccfp probe` (direct endpoint test) or `ccfp iq` (downgrade check). The reviewer's opinion is advisory and does not change ccfp's score.
+- **Against cheating:** the record contains reference answers. `ccfp-records/` carries its own `.gitignore` and `.ignore` (git and ripgrep-based assistants skip it); the prompt also tells the assistant not to read these files, and to ask for a new chat if an earlier run's output is already in the conversation.
+- **Switches:** `--no-crosscheck` saves the file but does not print the text, `--no-record` saves no record, `--record <file>` picks the path. `ccfp probe` writes a record too and prints one line with its location; add `--crosscheck` to print the text. Without `--lang`, `verify` follows the report's language.
 
 ## 🧭 How it works
 
@@ -277,14 +308,14 @@ Exit codes: `0` ok; `1` bad arguments or files; `2` confidence below `--fail-und
 | Option | Commands | Description | Default |
 |--------|----------|-------------|---------|
 | `--ai <type>` | init | Target assistant (see table below) or `all` | claude |
-| `--lang <language>` | all | Language (zh, en) | zh |
+| `--lang <language>` | all | Language (zh, en) | zh (verify: the report's language) |
 | `--output <path>` | all | init: output dir; others: Markdown verdict file | . / ccfp-verdict.md / ccfp-compare.md |
 | `--force` | init | Overwrite a target file not generated by ccfingerprint | off |
 | `--quick` | init, probe | Quick probe set (about half the probes) | off |
 | `--json` | verify, probe, compare, run, watch, history | Print the verdict as JSON | off |
 | `--fail-under <score>` | verify, probe, compare, run, watch | Exit with code 2 below this confidence | - |
 | `--baseline <report>` | verify, probe, compare | Baseline report made against the official API | - |
-| `--api <protocol>` | probe | `openai` or `anthropic` | openai |
+| `--api <protocol>` | probe, iq, run | `openai`, `responses`, `anthropic` or `gemini` | openai |
 | `--api-key-env <name>` | probe | Environment variable holding the API key | CCFP_API_KEY |
 | `--runs <n>` | probe | Repeat the probe set n times | 1 |
 | `--canary <n>` | probe | Identical short requests used to check token stability | 3 |
@@ -293,6 +324,9 @@ Exit codes: `0` ok; `1` bad arguments or files; `2` confidence below `--fail-und
 | `--timeout <s>` | probe | Per-request timeout in seconds | 120 |
 | `--report <path>` | probe | Where to save the raw report | ccfp-report.json |
 | `--html <path>` | verify, probe, compare, history | Also write a self-contained HTML report | - |
+| `--record <file>` / `--no-record` | verify, probe | Where to save the self-test record / save none | `<--output dir>/ccfp-records/<time>-<model>.md` |
+| `--no-crosscheck` | verify | Do not print the cross-check text at the end (it stays in the record) | printed |
+| `--crosscheck` | probe | Print the cross-check text at the end | not printed |
 | `--history <file>` | probe, run, watch | JSONL history file; flags changes since the previous run | run: `<out_dir>/history.jsonl` |
 | `--fail-on-drift` | probe, run, watch, history | Exit with code 2 if an endpoint changed since its previous run | off |
 | `--config <file>` | run, watch | Endpoint config (JSON) | - |
@@ -325,7 +359,25 @@ Skill files set `disable-model-invocation: true`, so the probe only runs when yo
 
 ## 🆕 Changelog
 
-### v2.8
+### v2.9
+
+- **Self-test record:** every `ccfp verify` creates `ccfp-records/<time>-<model>.md` with the verdict, the score breakdown
+  (start at 100, each deduction) and the whole process (every question, the model's own answer, the reference answer and
+  ccfp's mark). The directory carries its own `.gitignore` / `.ignore`, so it stays out of git and out of assistants' searches.
+- **Cross-check text:** the command ends with "The self-test result and process are at …. Copy the text below into another
+  model (e.g. Claude Code, ChatGPT, Antigravity) for a cross-check", followed by the text between two delimiter lines. The
+  reviewer does not see ccfp's score or verdict and replies in a fixed format. The `/fingerprint` prompt tells the assistant
+  to pass both on word for word; run `ccfp init` again after upgrading. `--no-crosscheck`, `--no-record`, `--record <file>`;
+  `ccfp probe` writes a record too and prints the text with `--crosscheck`.
+- **Scoring fix:** a release-date answer with the right year and no month is marked "year only (not counted)": neither
+  known nor fabricated. A month within 3 of the real one still counts as roughly right; further off is wrong. Before, an
+  old model posing as a new one could score "trustworthy" by answering "2026" to every release it had never heard of.
+  "Knows events later than its claimed cutoff" now looks at exact answers only.
+- `ccfp verify` follows the report's language when `--lang` is not given (English reports used to get Chinese messages).
+  The dataset stays at 2.8.0, so baselines and history remain comparable.
+
+<details>
+<summary><b>v2.8: GPT-6.3 Astra, <code>--api responses</code>, audio probe</b></summary>
 
 - **GPT-6.3 Astra** (`gpt-6.3-astra`, released 2026-12-11, official knowledge cutoff 2026-05) in the identity table,
   with its published context window (1,050,000), output limit (128,000), input types (text, image, audio) and
@@ -347,6 +399,8 @@ Skill files set `disable-model-invocation: true`, so the probe only runs when yo
 - When every request fails (wrong URL or protocol), `probe` and `run` report the error instead of a "downgrade" verdict.
 - Dataset 2.8.0 with the knowledge probe `gpt63_release` (2026-12). Baselines and history recorded with an older
   dataset are not comparable: record new ones.
+
+</details>
 
 <details>
 <summary><b>v2.7: Gemini 4, GPT-6.2, MiniMax M4, <code>--api gemini</code></b></summary>

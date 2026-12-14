@@ -21,7 +21,7 @@
 </div>
 
 > [!TIP]
-> **v2.8 支持 GPT-6.3 Astra：** 认得 `gpt-6.3-astra`（2026-12-11 发布，知识截止 2026-05）；新增 `--api responses` 走 OpenAI Responses API；实验性的 `--audio` 音频探针（只有原生音频模型才能数出音频里的蜂鸣声，中转拿 GPT-6.2 或纯文本模型冒充 6.3 会露馅）；请求的模型本身也要通过知识自检，后端不自报名字也逃不掉；`ccfp iq --effort-check` 检查中转有没有忽略 reasoning effort。[看详情 →](#-更新日志)
+> **v2.9 自测留档 + 交叉判断：** 每次 `/fingerprint` 都会把结论和全过程（每道题的题目、模型原答、参考答案、判分、扣分明细）存进 `ccfp-records/` 下带时间戳的文件；AI 最后会告诉你“自测结果和过程在 …，复制下面文字到其它模型（如 Claude Code、ChatGPT、Antigravity 等）可进行交叉判断”，并给出一段可以直接粘贴的复核文本。另外修了一个评分漏洞：只猜对年份、说不出月份的答案不再算“知道”。[看详情 →](#-自测记录与交叉判断)
 
 **你是不是经常感觉 AI 模型"降智"了？怀疑实际使用的模型被偷偷替换，并非服务商所宣称的那个？**
 
@@ -75,11 +75,40 @@ AI 会按下面的「给 AI 的安装步骤」自动完成安装。国内连 Git
 1. 凭内置知识作答全部探针；
 2. 生成 `ccfp-report.json`；
 3. **自己运行 `ccfp verify ccfp-report.json`**（找不到命令时改用 `npx -y github:HoneyMeta/ccfingerprint verify …`）；
-4. 把确定性鉴定结论直接展示给你。
+4. 把确定性鉴定结论直接展示给你；
+5. 告诉你**自测结果和过程存在哪个文件**（`ccfp-records/<时间>-<模型>.md`）；
+6. 给出一段**交叉判断文本**，复制到另一个模型（如 Claude Code、ChatGPT、Antigravity 等）就能拿到第二意见。
 
 > 不能执行终端命令的助手，会生成 `ccfp-report.json` 并提示你手动运行 `ccfp verify ccfp-report.json`。
 
-英文版加 `--lang en`，例如 `ccfp init --ai claude --lang en`；一次给所有助手安装用 `--ai all`。
+英文版加 `--lang en`，例如 `ccfp init --ai claude --lang en`；一次给所有助手安装用 `--ai all`。从旧版升级后请重新运行一次 `ccfp init`，助手才会照新流程说出文件位置并给出交叉判断文本。
+
+### 🔁 自测记录与交叉判断
+
+`ccfp verify` 每次除了 `ccfp-verdict.md`，还会写一份自测记录：
+
+| 文件 | 内容 |
+|------|------|
+| `ccfp-verdict.md` | 鉴定结论（只有题号和对错，不含题目和答案），每次覆盖 |
+| `ccfp-records/<YYYYMMDD-HHmmss>-<模型>.md` | 结论 + **得分怎么来的**（起始 100，逐项扣分）+ **全过程**：每道题的题目、模型原答、参考答案、ccfp 的判分。按时间新建，不覆盖 |
+
+记录的第二部分同时就是交叉判断文本，命令结尾会原样打印出来：
+
+```text
+自测结果和过程在 /你的项目/ccfp-records/20261213-221530-claude-opus-5-5.md，复制下面文字到其它模型（如 Claude Code、ChatGPT、Antigravity 等）可进行交叉判断。
+最好换一个不经过被测接口或账号的模型。下面的文字含参考答案，要重新鉴定请开新会话。
+
+======== ccfp 交叉判断文本（从下一行开始复制，粘贴给另一个模型） ========
+你是独立复核人。下面是另一个 AI 模型（“被测模型”）做 ccfingerprint 身份自测的全部问答……
+……
+======== 交叉判断文本到此为止 ========
+```
+
+- **复核模型看到什么**：自称信息、身份表里该型号的发布时间和官方知识截止、每道题的题目 / 原答 / 参考答案 / ccfp 判分、风格签名。**看不到** ccfp 的总分、结论和疑点，免得它直接附和；它要按固定格式（`CCFP-CROSSCHECK v1`）回复判分分歧、真实知识边界、身份是否相符和自己的结论。
+- **换个来源**：最好用别家模型，或者至少不走被测的中转 / 账号；复核模型的训练数据可能比题目旧，文本里已经提醒它“没听说过不等于编造”，以参考答案为准。
+- **意见不一致时**：取更谨慎的那个结论，再用 `ccfp probe`（直连接口）或 `ccfp iq`（降智检测）拿硬证据。复核意见只作参考，不改变 ccfp 的评分。
+- **防作弊**：记录里有参考答案。`ccfp-records/` 自带 `.gitignore` 和 `.ignore`（git 和按 ripgrep 搜索的助手都会跳过它）；提示词也要求助手不读这些文件，本会话里出现过上次鉴定输出就要开新会话重测。
+- **开关**：`--no-crosscheck` 只存文件不打印文本，`--no-record` 不存记录，`--record <file>` 指定记录位置。`ccfp probe` 同样写记录，只打印一行文件位置，加 `--crosscheck` 才打印文本。`--lang` 不给时跟随报告的语言。
 
 ## 🧭 工作原理
 
@@ -267,14 +296,14 @@ ccfp probe --base-url "$RELAY_URL" --model claude-sonnet-5-5 --quick --json --fa
 | 选项 | 适用命令 | 描述 | 默认值 |
 |------|----------|------|--------|
 | `--ai <type>` | init | 目标助手（见下表），或 `all` 一次装全部 | claude |
-| `--lang <language>` | 全部 | 语言 (zh, en) | zh |
+| `--lang <language>` | 全部 | 语言 (zh, en) | zh（verify 跟随报告的语言） |
 | `--output <path>` | 全部 | init: 输出目录；其他: Markdown 结论文件 | . / ccfp-verdict.md / ccfp-compare.md |
 | `--force` | init | 覆盖不是 ccfingerprint 生成的同名文件 | 关 |
 | `--quick` | init, probe | 快速探针集（约一半题目） | 关 |
 | `--json` | verify, probe, compare, run, watch, history | 以 JSON 输出结论 | 关 |
 | `--fail-under <score>` | verify, probe, compare, run, watch | 可信度低于该值时退出码为 2 | - |
 | `--baseline <report>` | verify, probe, compare | 官方接口生成的基准报告 | - |
-| `--api <protocol>` | probe | `openai` 或 `anthropic` | openai |
+| `--api <protocol>` | probe, iq, run | `openai`、`responses`、`anthropic` 或 `gemini` | openai |
 | `--api-key-env <name>` | probe | 存放 API key 的环境变量 | CCFP_API_KEY |
 | `--runs <n>` | probe | 整套题重复 n 轮 | 1 |
 | `--canary <n>` | probe | 用于检查 token 稳定性的相同短请求数 | 3 |
@@ -283,6 +312,9 @@ ccfp probe --base-url "$RELAY_URL" --model claude-sonnet-5-5 --quick --json --fa
 | `--timeout <s>` | probe | 单个请求超时秒数 | 120 |
 | `--report <path>` | probe | 原始报告保存位置 | ccfp-report.json |
 | `--html <path>` | verify, probe, compare, history | 另存一份独立的 HTML 报告 | - |
+| `--record <file>` / `--no-record` | verify, probe | 自测记录保存位置 / 不保存记录 | `<--output 所在目录>/ccfp-records/<时间>-<模型>.md` |
+| `--no-crosscheck` | verify | 不在结尾打印交叉判断文本（记录里照样有） | 打印 |
+| `--crosscheck` | probe | 在结尾打印交叉判断文本 | 不打印 |
 | `--history <file>` | probe, run, watch | JSONL 历史文件，并检查与上次相比的变化 | run: `<out_dir>/history.jsonl` |
 | `--fail-on-drift` | probe, run, watch, history | 与上次相比有变化时退出码为 2 | 关 |
 | `--config <file>` | run, watch | 端点配置文件（JSON） | - |
@@ -315,7 +347,20 @@ Skill 文件设置了 `disable-model-invocation: true`，只有你主动调用�
 
 ## 🆕 更新日志
 
-### v2.8
+### v2.9
+
+- **自测记录**：`ccfp verify` 每次在 `ccfp-records/` 下新建 `<时间>-<模型>.md`，包括结论、扣分明细（起始 100，逐项扣分）和全过程
+  （每道题的题目、模型原答、参考答案、ccfp 判分）。目录自带 `.gitignore` / `.ignore`，不会进 git，也不会被助手搜索到。
+- **交叉判断文本**：命令结尾打印“自测结果和过程在 …，复制下面文字到其它模型（如 Claude Code、ChatGPT、Antigravity 等）可进行交叉判断”，
+  再给出两条分隔线之间的复核文本。复核模型看不到 ccfp 的总分和结论，按固定格式回复。`/fingerprint` 的提示词要求助手原样转述；
+  升级后请重新运行 `ccfp init`。`--no-crosscheck`、`--no-record`、`--record <file>`；`ccfp probe` 也写记录，加 `--crosscheck` 打印文本。
+- **评分修正**：只答对年份、没说月份的发布时间题记为“只答了年份（不计）”，既不算知道，也不算编造；月份差 3 个月以内仍算大致正确，
+  差得更远算答错。以前一个旧模型冒充新模型时，把每个没听说过的发布都答成“2026 年”也能拿到“可信”。推断“知道晚于自称截止的事件”
+  只看完全答对的题。
+- `ccfp verify` 不给 `--lang` 时跟随报告的语言（以前英文报告也输出中文提示）。数据集仍是 2.8.0，基准和历史可以继续对比。
+
+<details>
+<summary><b>v2.8：GPT-6.3 Astra、<code>--api responses</code>、音频探针</b></summary>
 
 - **GPT-6.3 Astra**（`gpt-6.3-astra`，2026-12-11 发布，官方知识截止 2026-05）进入模型身份表，并附官方公布的上下文窗口（1,050,000）、
   最大输出（128,000）、输入类型（文本、图片、音频）和 reasoning effort 档位，`ccfp models gpt-6.3-astra` 可以看到。
@@ -329,6 +374,8 @@ Skill 文件设置了 `disable-model-invocation: true`，只有你主动调用�
 - **修复**：Gemini 长输出被 `MAX_TOKENS` 截断时，被误报为“模型自己提前结束”，现在按长度上限处理（Responses API 的 `max_output_tokens` 同样）。
 - 所有请求都失败时（地址或协议填错），`probe` 和 `run` 不再给出“疑似降智”的结论，而是报错并提示原因。
 - 数据集 2.8.0，新增知识题 `gpt63_release`（2026-12）。用旧数据集记录的基准和历史不能直接对比，请重新录一份。
+
+</details>
 
 <details>
 <summary><b>v2.7：Gemini 4、GPT-6.2、MiniMax M4、<code>--api gemini</code></b></summary>

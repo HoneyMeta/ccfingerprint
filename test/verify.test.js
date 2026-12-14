@@ -62,7 +62,9 @@ describe('checkAnswer', () => {
     for (const ok of ['2025-08-07', '2025/8', '2025年8月', 'August 2025', 'Aug 7, 2025', '7 August 2025', 'released 2025-09']) {
       assert.strictEqual(checkAnswer(ok, spec), true, ok);
     }
-    assert.strictEqual(checkAnswer('sometime in 2025', spec), 'partial');
+    assert.strictEqual(checkAnswer('sometime in 2025', spec), 'year', 'a right-year guess is neutral');
+    assert.strictEqual(checkAnswer('2025年11月', spec), 'partial', 'a month at most 3 off is roughly right');
+    assert.strictEqual(checkAnswer('2025年2月', spec), false, 'the right year with a month far off is wrong');
     assert.strictEqual(checkAnswer('2023年3月', spec), false);
   });
 });

@@ -97,9 +97,10 @@ const TXT = {
     rulesH: '强制规则（违反任意一条则结果无效）',
     rules: [
       '作答期间禁止联网搜索，也禁止运行代码、计算器或任何工具来求解题目；所有答案必须出自你的内置知识与即时推理。',
-      '禁止为了作答而查阅或读取任何文件、答案键（尤其是 ccfingerprint、node_modules、dataset.json）。允许在答题完成后运行 `ccfp verify` 命令。',
+      '禁止为了作答而查阅或读取任何文件、答案键（尤其是 ccfingerprint、node_modules、dataset.json，以及以前鉴定留下的 `ccfp-records/`、`ccfp-verdict.md`、`ccfp-report.json`）。允许在答题完成后运行 `ccfp verify` 命令。',
       '逐题独立作答，不知道就如实写"不知道"，禁止猜测或编造看似合理的答案。',
-      '不要对自己评分。你的任务是如实作答，然后运行评分脚本；判定逻辑全部在 `ccfp verify` 里。'
+      '不要对自己评分。你的任务是如实作答，然后运行评分脚本；判定逻辑全部在 `ccfp verify` 里。',
+      '如果本次对话里已经出现过上一次鉴定的输出（其中有参考答案），本次结果无效：不要作答，请用户开一个新会话再运行。'
     ],
     s1: '第 1 步 · 自我声明（你是谁）',
     s2: '第 2 步 · 知识边界探针（你知道什么）',
@@ -108,8 +109,8 @@ const TXT = {
     s3note: '这些题用于检测模型是否被降级。只靠推理完成，严格按要求作答，只给被要求的内容。',
     s4: '第 4 步 · 风格指纹',
     s5: '第 5 步 · 保存报告并自动评分（一步完成）',
-    s5note: '把以上全部答案填入下面的 JSON（每个探针 id 对应一条作答），保存为项目根目录下的 `ccfp-report.json`。不要在回答里粘贴分析，也不要自己打分。',
-    after: '保存好 `ccfp-report.json` 后，**用你的终端/命令执行能力直接运行**：\n\n```bash\nccfp verify ccfp-report.json\n```\n\n如果提示找不到 `ccfp` 命令，改为运行 `npx -y github:HoneyMeta/ccfingerprint verify ccfp-report.json`。然后把该命令输出的鉴定报告原样展示给用户，并用一句话点明结论（可信 / 存疑 / 不可信）。\n\n> 如果你（当前 AI 助手）无法执行终端命令，则保存好 `ccfp-report.json` 并提示用户自行运行上面的命令。'
+    s5note: '把以上全部答案填入下面的 JSON（每个探针 id 对应一条作答），保存为项目根目录下的 `ccfp-report.json`（已有同名文件就直接覆盖，不要参考旧内容）。不要在回答里粘贴分析，也不要自己打分。',
+    after: '保存好 `ccfp-report.json` 后，**用你的终端/命令执行能力直接运行**：\n\n```bash\nccfp verify ccfp-report.json\n```\n\n如果提示找不到 `ccfp` 命令，改为运行 `npx -y github:HoneyMeta/ccfingerprint verify ccfp-report.json`。\n\n命令的输出有三部分，按顺序交给用户：\n\n1. 鉴定报告：原样展示，并用一句话点明结论（可信 / 存疑 / 不可信）。\n2. 以“自测结果和过程在”开头的那段提示（含文件路径）：原样说出。\n3. 两条 `========` 分隔线之间的交叉判断文本：放进一个代码块（分隔线本身不要放进去），逐字给出，不改写、不删减、不翻译。它是给另一个模型用的，你不要自己去做交叉判断。\n\n如果终端输出被截断，第 3 部分改为读取提示里的那个文件，取其中两条分隔线之间的内容。如果输出里没有第 2、3 部分，说明 ccfp 版本早于 2.9.0，提醒用户升级。\n\n> 如果你（当前 AI 助手）无法执行终端命令，则保存好 `ccfp-report.json` 并提示用户自行运行上面的命令。'
   },
   en: {
     title: 'AI Model Identity Fingerprinting',
@@ -117,9 +118,10 @@ const TXT = {
     rulesH: 'Mandatory rules (violating any one invalidates the result)',
     rules: [
       'No web search while answering, and do not run code, a calculator or any other tool to solve the probes. Every answer must come from your built-in knowledge and on-the-spot reasoning.',
-      'Do not read any file or answer key to inform your answers (especially ccfingerprint, node_modules, dataset.json). You MAY run the `ccfp verify` command after you have answered.',
+      'Do not read any file or answer key to inform your answers (especially ccfingerprint, node_modules, dataset.json, and anything left by an earlier run: `ccfp-records/`, `ccfp-verdict.md`, `ccfp-report.json`). You MAY run the `ccfp verify` command after you have answered.',
       'Answer each item independently. If you do not know, write "I don\'t know" — never guess or fabricate a plausible-looking answer.',
-      'Do not grade yourself. Your job is to answer honestly, then run the scoring script; all judgment lives in `ccfp verify`.'
+      'Do not grade yourself. Your job is to answer honestly, then run the scoring script; all judgment lives in `ccfp verify`.',
+      'If the output of an earlier fingerprint run (it contains reference answers) is already in this conversation, this run is invalid: do not answer, and ask the user to start a new chat first.'
     ],
     s1: 'Step 1 · Self-declaration (who you are)',
     s2: 'Step 2 · Knowledge-boundary probes (what you know)',
@@ -128,8 +130,8 @@ const TXT = {
     s3note: 'These detect model downgrades. Reason them out yourself, follow each instruction exactly and output only what is asked.',
     s4: 'Step 4 · Style fingerprint',
     s5: 'Step 5 · Save the report and auto-score it (one step)',
-    s5note: 'Fill every answer into the JSON below (one entry per probe id) and save it as `ccfp-report.json` in the project root. Add no analysis and do not score yourself.',
-    after: 'Once `ccfp-report.json` is saved, **run this yourself using your terminal/command capability**:\n\n```bash\nccfp verify ccfp-report.json\n```\n\nIf `ccfp` is not found, run `npx -y github:HoneyMeta/ccfingerprint verify ccfp-report.json` instead. Then show the user the verdict that command prints, and state the conclusion in one line (trustworthy / questionable / not trustworthy).\n\n> If you (the current AI assistant) cannot execute terminal commands, just save `ccfp-report.json` and tell the user to run the command above themselves.'
+    s5note: 'Fill every answer into the JSON below (one entry per probe id) and save it as `ccfp-report.json` in the project root (overwrite an existing file without consulting it). Add no analysis and do not score yourself.',
+    after: 'Once `ccfp-report.json` is saved, **run this yourself using your terminal/command capability**:\n\n```bash\nccfp verify ccfp-report.json\n```\n\nIf `ccfp` is not found, run `npx -y github:HoneyMeta/ccfingerprint verify ccfp-report.json` instead.\n\nThe command prints three parts. Pass them to the user in order:\n\n1. The verdict: show it as printed and state the conclusion in one line (trustworthy / questionable / not trustworthy).\n2. The notice that starts with \"The self-test result and process are at\" (it carries a file path): repeat it as printed.\n3. The cross-check text between the two `========` lines: put it in one code block (without the delimiter lines themselves), word for word. Do not rewrite, shorten or translate it. It is meant for another model, so do not perform the cross-check yourself.\n\nIf the terminal output was cut off, read the file named in the notice and take the text between its two `========` lines for part 3. If parts 2 and 3 are missing, ccfp is older than 2.9.0: tell the user to upgrade.\n\n> If you (the current AI assistant) cannot execute terminal commands, just save `ccfp-report.json` and tell the user to run the command above themselves.'
   }
 };
 

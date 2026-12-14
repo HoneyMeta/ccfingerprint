@@ -330,6 +330,18 @@ describe('ccfp probe / compare CLI', () => {
       const saved = fs.readFileSync(r1, 'utf-8');
       assert.ok(!saved.includes('sk-cli-secret'));
       assert.strictEqual(JSON.parse(saved).source, 'api');
+      const rec = JSON.parse(res.stdout).record;
+      const recMd = fs.readFileSync(rec, 'utf-8');
+      assert.ok(recMd.includes('requested claude-opus-5-5') && recMd.includes('[Requested model] claude-opus-5-5'), 'probe record names the requested model');
+      assert.ok(!recMd.includes('sk-cli-secret'));
+
+      // probe: a pointer line by default, the text itself with --crosscheck
+      const plain = await runCli(['probe', '--base-url', `${relay.url}/v1`, '--model', 'claude-opus-5-5', '--quick', '--lang', 'en',
+        '--report', r1, '--output', path.join(dir, 'b.md')], { CCFP_API_KEY: 'sk-cli-secret' });
+      assert.ok(plain.stdout.includes('The probe result and process are at') && !plain.stdout.includes('========'));
+      const cross = await runCli(['probe', '--base-url', `${relay.url}/v1`, '--model', 'claude-opus-5-5', '--quick', '--lang', 'en',
+        '--report', r1, '--output', path.join(dir, 'b.md'), '--crosscheck'], { CCFP_API_KEY: 'sk-cli-secret' });
+      assert.ok(cross.stdout.includes('======== ccfp cross-check text'));
 
       const missingKey = await runCli(['probe', '--base-url', relay.url, '--model', 'm', '--api-key-env', 'CCFP_NOPE_KEY'], { OPENAI_API_KEY: '' });
       assert.strictEqual(missingKey.status, 1);

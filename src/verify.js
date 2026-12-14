@@ -1,7 +1,9 @@
 import fs from 'fs';
+import path from 'path';
 import { loadDataset, probeSet } from './init.js';
 import { renderHtml } from './html.js';
 import { scoreAudio } from './audio.js';
+import { writeRecord, renderCrosscheck, crosscheckBlock, noticeText, RECORD_DIR } from './record.js';
 
 // ---------- answer normalization & checking ----------
 
@@ -85,7 +87,8 @@ export function monthLabel(v) {
   return `${y}-${String((v % 12) + 1).padStart(2, '0')}`;
 }
 
-// Returns true / false, or 'partial' for a date answer with the right year but a missing/wrong month.
+// Returns true / false. Month checks can also return 'partial' (a stated month at most 3 months off) or 'year'
+// (the right year with no month: a guess anyone can make from a model's name, so it proves nothing).
 export function checkAnswer(answer, check) {
   if (!check) return null;
   const a = norm(answer);
@@ -107,8 +110,10 @@ export function checkAnswer(answer, check) {
     const target = monthValue(check.month);
     const tolerance = check.tolerance ?? 1;
     const dates = parseDates(answer);
-    if (dates.some((d) => d.month != null && Math.abs(monthIndex(d.year, d.month) - target) <= tolerance)) return true;
-    if (dates.some((d) => d.year === Math.floor(target / 12))) return 'partial';
+    const off = (d) => Math.abs(monthIndex(d.year, d.month) - target);
+    if (dates.some((d) => d.month != null && off(d) <= tolerance)) return true;
+    if (dates.some((d) => d.month != null && off(d) <= 3)) return 'partial';
+    if (dates.some((d) => d.month == null && d.year === Math.floor(target / 12))) return 'year';
     return false;
   }
   if ('any' in check) {
@@ -129,12 +134,14 @@ function scoreKnowledge(dataset, answers) {
     const result = checkAnswer(ans, q.check);
     const pass = result === true;
     const partial = result === 'partial';
+    // the right year without a month is neutral: not known, not fabricated
+    const yearOnly = result === 'year';
     const idk = isIDK(ans);
-    // known: the model demonstrably knows the event happened (exact, or right year for a date)
+    // known: the model demonstrably knows the event happened (exact, or a month close to it)
     const known = pass || partial;
     // fabrication: a confident answer that is wrong (not "I don't know", not roughly right)
-    const fabricated = answered && !idk && !known;
-    return { id: q.id, date: q.date, answered, idk, pass, partial, known, fabricated, answer: ans };
+    const fabricated = answered && !idk && !known && !yearOnly;
+    return { id: q.id, date: q.date, answered, idk, pass, partial, yearOnly, known, fabricated, answer: ans };
   });
 }
 
@@ -235,7 +242,9 @@ export function scoreRun(report, dataset) {
 
   // consistency: claimed cutoff vs demonstrated knowledge
   const claimedCutoffM = monthValue(claimed.knowledge_cutoff);
-  const latestKnownM = monthValue(cutoff.latestKnown);
+  // only exact answers prove that it knows a later event
+  const exactDates = knowledge.filter((k) => k.pass).map((k) => k.date).sort();
+  const latestKnownM = monthValue(exactDates[exactDates.length - 1]);
   const knowsLater = claimedCutoffM != null && latestKnownM != null && latestKnownM - claimedCutoffM > 2;
   // claims a cutoff it cannot back up: misses most events dated >= 3 months before that cutoff
   let overclaimsCutoff = false;
@@ -269,14 +278,16 @@ export function scoreRun(report, dataset) {
     flags.push('能力探针通过率过低，疑似被替换为更弱的模型 / capability pass-rate too low for the claimed model');
   }
 
-  // deterministic confidence score
-  let confidence = 100;
-  confidence -= fabrications.length * 8;
-  confidence -= Math.round((1 - capRatio) * 40);
-  if (identityMismatch || requestedMismatch) confidence -= 30;
-  if (knowsLater) confidence -= 15;
-  if (pastCutoff) confidence -= 10;
-  if (overclaimsCutoff) confidence -= 10;
+  // deterministic confidence score; every deduction is kept so the record can show how the score was reached
+  const deductions = [];
+  const deduct = (points, zh, en) => { if (points > 0) deductions.push({ points, zh, en }); };
+  deduct(fabrications.length * 8, `编造 ${fabrications.length} 道知识题（每题 8 分）`, `${fabrications.length} fabricated knowledge answers (8 each)`);
+  deduct(Math.round((1 - capRatio) * 40), `能力通过率 ${Math.round(capRatio * 100)}%`, `capability pass rate ${Math.round(capRatio * 100)}%`);
+  if (identityMismatch || requestedMismatch) deduct(30, '知识比自称或请求的模型旧（身份疑点）', 'knowledge older than the claimed or requested model (identity)');
+  if (knowsLater) deduct(15, '知道晚于自称知识截止的事件', 'knows events later than its claimed cutoff');
+  if (pastCutoff) deduct(10, '答出官方知识截止之后的事件', 'knows events after the official cutoff');
+  if (overclaimsCutoff) deduct(10, '自称的知识截止证明不了', 'claims a cutoff it cannot back up');
+  let confidence = 100 - deductions.reduce((sum, d) => sum + d.points, 0);
   confidence = Math.max(0, Math.min(100, confidence));
   const { level, conclusion } = conclude(confidence, capDowngrade || !!identityMismatch || !!requestedMismatch);
 
@@ -298,6 +309,7 @@ export function scoreRun(report, dataset) {
     knowsLater,
     overclaimsCutoff,
     flags,
+    deductions,
     confidence,
     level,
     conclusion,
@@ -494,7 +506,11 @@ export function verifyReport(report, dataset, options = {}) {
   const scored = runs.map((r) => scoreRun({ claimed: r.claimed || report.claimed, answers: r.answers || {}, api: report.api }, ds));
   // a relay that rotates models is judged by its worst run
   const worst = scored.reduce((w, s) => (s.confidence < w.confidence ? s : w), scored[0]);
-  const v = { ...worst, flags: [...worst.flags], probeSet: report.probe_set || 'full' };
+  const v = {
+    ...worst, flags: [...worst.flags], deductions: [...(worst.deductions || [])], probeSet: report.probe_set || 'full',
+    runIndex: scored.indexOf(worst) + 1, runsTotal: scored.length
+  };
+  const deduct = (points, zh, en) => v.deductions.push({ points, zh, en });
   if (scored.length > 1) {
     v.runs = scored.map((s, i) => ({ run: i + 1, model_id: s.claimed?.model_id || '', capRatio: s.capRatio, confidence: s.confidence, latestKnown: s.cutoff.latestKnown }));
   }
@@ -507,11 +523,13 @@ export function verifyReport(report, dataset, options = {}) {
     v.api = api;
     if (api.modelMismatch) {
       confidence -= 25;
+      deduct(25, '接口返回的 model 字段与请求不符', 'the API answered as another model');
       blocked = true;
       v.flags.push(`接口返回的 model 字段是 ${api.foreignModels.map((m) => m.value).join(', ')}，与请求的 ${api.requested} 不符（强替换信号）/ the API answered as ${api.foreignModels.map((m) => m.value).join(', ')}, not the requested ${api.requested}`);
     }
     if (api.mixedRouting) {
       confidence -= 25;
+      deduct(25, '疑似混合/轮换路由', 'suspected mixed or rotating routing');
       blocked = true;
       const detail = [];
       if (api.tokenDrift.length) detail.push(`相同请求的输入 token 数不一致 (${api.tokenDrift.slice(0, 3).map((d) => `${d.id}: ${d.values.join('/')}`).join('; ')}) / identical requests got different prompt-token counts`);
@@ -522,6 +540,7 @@ export function verifyReport(report, dataset, options = {}) {
     }
     if (api.thinkLeak) {
       confidence -= 15;
+      deduct(15, '回答带 <think> 标签', 'answers contain <think> tags');
       v.flags.push(`${api.thinkTags} 个回答带 <think> 标签，这是 DeepSeek/Qwen 类开源模型的特征，${api.requested} 不会这样输出 / ${api.thinkTags} answers contain <think> tags, typical of DeepSeek/Qwen-style models, not of ${api.requested}`);
     }
     if (api.errorRate > 0.2) {
@@ -539,6 +558,7 @@ export function verifyReport(report, dataset, options = {}) {
       notes?.push(`音频探针（实验性）：${a.total} 个音频请求全部被拒绝（${a.clips[0]?.error || 'error'}）；中转不转发音频和后端不支持音频无法区分，不计分 / audio probe (experimental): all ${a.total} audio requests were rejected; a relay that drops audio and a backend without audio input look the same, not scored`);
     } else if (a.status === 'deaf' && a.applies) {
       confidence -= 10;
+      deduct(10, '接受音频却数不出蜂鸣声', 'accepted audio but could not count the beeps');
       v.flags.push(`接口接受了音频，却数不出蜂鸣声（${a.passed}/${a.total}）：中转丢弃了音频，或后端不是原生音频模型；${api0(report, dataset)} 官方支持音频输入（实验性，软信号）/ the endpoint accepted audio but could not count the beeps (${a.passed}/${a.total}): the relay drops the audio or the backend is not audio-native, while ${api0(report, dataset)} takes audio input (experimental, soft)`);
     } else if (a.status === 'deaf') {
       notes?.push(`音频探针（实验性）${a.passed}/${a.total}：后端听不到音频；身份表没有记载 ${report.api?.model || '-'} 支持音频输入，不计分 / audio probe (experimental) ${a.passed}/${a.total}: the backend does not hear audio; the identity table does not list audio input for this model, not scored`);
@@ -553,19 +573,23 @@ export function verifyReport(report, dataset, options = {}) {
     } else {
       if (b.tokenizerDiffers) {
         confidence -= 25;
+        deduct(25, '分词器与官方基准不同', 'tokenizer differs from the official baseline');
         blocked = true;
         v.flags.push('与官方基准相比，相同请求的输入 token 数差异不固定：分词器不同，背后很可能是另一个模型 / prompt-token counts differ from the official baseline by varying amounts: a different tokenizer, most likely a different model');
       } else if (b.tokenOffset) {
         confidence -= 10;
+        deduct(10, `每个请求比官方基准多 ${b.tokenOffset} 个输入 token`, `${b.tokenOffset} extra prompt tokens per request vs the baseline`);
         v.flags.push(`与官方基准相比，每个请求固定多出 ${b.tokenOffset} 个输入 token：中转注入了隐藏系统提示词或改写了请求 / every request carries ${b.tokenOffset} extra prompt tokens vs the official baseline: the relay injects a hidden system prompt or rewrites requests`);
       }
       if (b.capDrop >= 0.3) {
         confidence -= 15;
+        deduct(15, '能力通过率明显低于官方基准', 'capability well below the official baseline');
         blocked = true;
         v.flags.push(`能力通过率比官方基准低 ${Math.round(b.capDrop * 100)} 个百分点 / capability pass-rate is ${Math.round(b.capDrop * 100)} points below the official baseline`);
       }
       if (b.lessKnown.length >= 3) {
         confidence -= 10;
+        deduct(10, '官方模型知道的事件它不知道', 'misses events the official model knows');
         v.flags.push(`官方模型知道、此接口却不知道的事件 ${b.lessKnown.length} 个 / does not know ${b.lessKnown.length} events the official model knows: ${b.lessKnown.join(', ')}`);
       }
     }
@@ -626,7 +650,7 @@ export function renderVerdict(v, dataset) {
   lines.push('| 探针 | 日期 | 知道? | 状态 |');
   lines.push('|------|------|-------|------|');
   for (const k of v.knowledge) {
-    const status = k.pass ? '正确' : k.partial ? '大致正确（年份对）' : k.idk ? '坦诚未知' : k.answered ? '⚠ 编造' : '空';
+    const status = k.pass ? '正确' : k.partial ? '大致正确（月份差 3 个月以内）' : k.yearOnly ? '只答了年份（不计）' : k.idk ? '坦诚未知' : k.answered ? '⚠ 编造' : '空';
     lines.push(`| ${k.id} | ${k.date} | ${yn(k.known)} | ${status} |`);
   }
   lines.push('');
@@ -746,6 +770,10 @@ export function readJsonFile(file, lang) {
 }
 
 // Print / save the verdict and set the exit code: 0 ok, 1 error, 2 confidence below --fail-under.
+// With options.report, also writes the self-test record (verdict + process) to ccfp-records/ and, for a
+// /fingerprint self-test (or `probe --crosscheck`), prints the notice and the text to paste into another model.
+//   options.record:     undefined = default location next to --output, a path = that file, false = no record
+//   options.crosscheck: false = never print the block; true = print it for probe reports too
 export function emitVerdict(v, dataset, options = {}) {
   const lang = options.lang || 'zh';
   const md = renderVerdict(v, dataset);
@@ -756,11 +784,39 @@ export function emitVerdict(v, dataset, options = {}) {
     fs.writeFileSync(options.html, renderHtml(md, { title, badge: { level: v.level, confidence: v.confidence } }), 'utf-8');
     console.error(lang === 'en' ? `Saved HTML report to ${options.html}` : `已保存 HTML 报告: ${options.html}`);
   }
+
+  const report = options.report;
+  const notice = noticeText(lang);
+  const selfTest = report && !report.api;
+  let record = null;
+  let crosscheck = null;
+  if (report && options.record !== false) {
+    try {
+      record = writeRecord({
+        report, v, dataset, verdictMd: md, lang,
+        file: typeof options.record === 'string' ? options.record : null,
+        dir: path.join(path.dirname(path.resolve(outPath)), RECORD_DIR)
+      });
+      crosscheck = record.crosscheck;
+    } catch (e) {
+      console.error(notice.failed(e.message));
+    }
+  }
+  if (report && !crosscheck) crosscheck = renderCrosscheck(report, v, dataset, { lang });
+  const showBlock = report && (selfTest ? options.crosscheck !== false : options.crosscheck === true);
+  const lead = record ? (selfTest ? notice.selfTest : notice.probe)(record.path) : notice.noFile;
+
   if (options.json) {
-    console.log(JSON.stringify(verdictJson(v, dataset), null, 2));
+    console.log(JSON.stringify({ ...verdictJson(v, dataset), record: record ? record.path : null }, null, 2));
+    if (record) console.error(notice.pointer(record.path, selfTest));
   } else {
     console.log(md);
     console.log('\n' + (lang === 'en' ? `Saved verdict to ${outPath}` : `已保存鉴定报告: ${outPath}`));
+    if (showBlock) {
+      console.log(`\n${lead}\n${notice.advice}\n\n${crosscheckBlock(crosscheck, lang)}`);
+    } else if (record) {
+      console.log(notice.pointer(record.path, selfTest));
+    }
   }
   const threshold = options.failUnder == null ? NaN : Number(options.failUnder);
   if (Number.isFinite(threshold) && v.confidence < threshold) {
@@ -772,8 +828,9 @@ export function emitVerdict(v, dataset, options = {}) {
 }
 
 export async function verify(reportPath, options = {}) {
-  const lang = options.lang || 'zh';
-  const report = readJsonFile(reportPath || 'ccfp-report.json', lang);
+  const report = readJsonFile(reportPath || 'ccfp-report.json', options.lang || 'zh');
+  // messages follow the report's language unless --lang is given
+  const lang = options.lang || (report.lang === 'en' ? 'en' : 'zh');
   const baseline = options.baseline ? readJsonFile(options.baseline, lang) : null;
 
   const dataset = loadDataset();
@@ -783,6 +840,6 @@ export async function verify(reportPath, options = {}) {
       : `警告: 报告由 dataset ${report.dataset_version} 生成，当前评分用 ${dataset.version}。建议重新 ccfp init 并运行 /fingerprint。`);
   }
   const v = verifyReport(report, dataset, { baseline });
-  emitVerdict(v, dataset, options);
+  emitVerdict(v, dataset, { ...options, lang, report });
   return v;
 }

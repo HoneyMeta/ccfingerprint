@@ -425,7 +425,7 @@ export async function probe(options) {
     v.drift = drift;
     printDrift(drift, lang);
   }
-  emitVerdict(v, dataset, options);
+  emitVerdict(v, dataset, { ...options, lang, report });
   if (options.failOnDrift && v.drift?.length) process.exitCode = 2;
   return v;
 }

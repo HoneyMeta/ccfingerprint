@@ -38,16 +38,19 @@ program
   });
 
 const verdictOptions = (cmd, outputDefault) => cmd
-  .option('--lang <language>', 'Language (zh, en)', 'zh')
+  .option('--lang <language>', 'Language (zh, en); verify follows the report\'s language by default, probe uses zh')
   .option('--output <path>', 'Markdown output file / Markdown 输出文件', outputDefault)
   .option('--baseline <report>', 'Reference report from the official API / 官方接口的基准报告')
   .option('--json', 'Print a JSON verdict instead of Markdown / 输出 JSON', false)
   .option('--html <path>', 'Also save a self-contained, shareable HTML report / 另存一份可分享的 HTML 报告')
-  .option('--fail-under <score>', 'Exit with code 2 if the confidence is below this score / 可信度低于该值时退出码为 2');
+  .option('--fail-under <score>', 'Exit with code 2 if the confidence is below this score / 可信度低于该值时退出码为 2')
+  .option('--record <file>', 'Where to save the self-test record (verdict + every question and answer); default ccfp-records/<time>-<model>.md next to --output / 自测记录保存位置')
+  .option('--no-record', 'Do not save the self-test record / 不保存自测记录');
 
 verdictOptions(program
   .command('verify [report]')
   .description('Score a fingerprint report deterministically / 对指纹报告进行本地确定性评分'), 'ccfp-verdict.md')
+  .option('--no-crosscheck', 'Do not print the text for a cross-check by another model (it stays in the record) / 不打印交叉判断文本')
   .action(async (report, options) => {
     await verify(report, options);
   });
@@ -70,7 +73,8 @@ verdictOptions(program
   .option('--timeout <seconds>', 'Per-request timeout', '120')
   .option('--report <path>', 'Where to save the raw report / 原始报告保存位置', 'ccfp-report.json')
   .option('--history <file>', 'Append a summary line to this JSONL file and flag changes since the last run / 追加到历史文件并检查变化')
-  .option('--fail-on-drift', 'Exit with code 2 if the endpoint changed since the last run in --history / 有变化时退出码为 2', false), 'ccfp-verdict.md')
+  .option('--fail-on-drift', 'Exit with code 2 if the endpoint changed since the last run in --history / 有变化时退出码为 2', false)
+  .option('--crosscheck', 'Also print the text for a cross-check by another model (always in the record) / 同时打印交叉判断文本', false), 'ccfp-verdict.md')
   .action(async (options) => {
     await probe(options);
   });
