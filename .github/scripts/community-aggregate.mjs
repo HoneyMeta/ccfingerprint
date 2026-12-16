@@ -19,14 +19,18 @@ export async function gql(query, variables, { token, fetchImpl = fetch }) {
     });
     const json = res.ok ? await res.json() : null;
     if (json && !json.errors) return json.data;
-    if (attempt >= 2) throw new Error(`GraphQL failed: HTTP ${res.status}${json?.errors ? ` ${json.errors[0]?.type || 'error'}` : ''}`);
+    if (attempt >= 2) {
+      const e = json?.errors?.[0]; // type and path are schema names and indexes, never comment text
+      const what = query.match(/^query (\w+)/)?.[1] || 'query';
+      throw new Error(`GraphQL ${what} failed: HTTP ${res.status}${e ? ` ${e.type || 'error'} at ${(e.path || []).join('.') || '-'}` : ''}`);
+    }
     await new Promise((r) => setTimeout(r, 2000 * (attempt + 1)));
   }
 }
 
-const Q_CATEGORY = 'query($owner:String!,$name:String!,$slug:String!){repository(owner:$owner,name:$name){hasDiscussionsEnabled discussionCategory(slug:$slug){id}}}';
-const Q_THREADS = 'query($owner:String!,$name:String!,$cat:ID!,$after:String){repository(owner:$owner,name:$name){discussions(first:50,after:$after,categoryId:$cat){pageInfo{hasNextPage endCursor} nodes{id number url closed}}}}';
-const Q_COMMENTS = 'query($id:ID!,$after:String){node(id:$id){... on Discussion{comments(first:100,after:$after){pageInfo{hasNextPage endCursor} nodes{createdAt lastEditedAt isMinimized body author{__typename login ... on User{createdAt}}}}}}}';
+const Q_CATEGORY = 'query category($owner:String!,$name:String!,$slug:String!){repository(owner:$owner,name:$name){hasDiscussionsEnabled discussionCategory(slug:$slug){id}}}';
+const Q_THREADS = 'query threads($owner:String!,$name:String!,$cat:ID!,$after:String){repository(owner:$owner,name:$name){discussions(first:50,after:$after,categoryId:$cat){pageInfo{hasNextPage endCursor} nodes{id number url closed}}}}';
+const Q_COMMENTS = 'query comments($id:ID!,$after:String){node(id:$id){... on Discussion{comments(first:100,after:$after){pageInfo{hasNextPage endCursor} nodes{createdAt lastEditedAt isMinimized body author{__typename login ... on User{createdAt}}}}}}}';
 
 export async function collect({ owner, name, token, submitNumber, fetchImpl }) {
   const opts = { token, fetchImpl };

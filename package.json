@@ -7,7 +7,7 @@
     "ccfp": "bin/ccfp.js"
   },
   "scripts": {
-    "test": "node --test test/*.test.js"
+    "test": "node --test"
   },
   "keywords": [
     "ai",
