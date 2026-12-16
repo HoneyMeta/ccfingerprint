@@ -306,8 +306,8 @@ describe('community: aggregation workflow', () => {
       impl.calls.push(variables);
       let repository;
       let node;
-      if (query.includes('discussionCategory')) repository = { hasDiscussionsEnabled: category, discussionCategory: category ? { id: 'DIC_1' } : null };
-      else if (query.includes('discussions(')) repository = { discussions: { pageInfo: { hasNextPage: false, endCursor: null }, nodes: [thread('D_readme', 6), thread('D_submit', 7)] } };
+      if (query.includes('discussionCategories')) repository = { hasDiscussionsEnabled: true, discussionCategories: { nodes: [{ id: 'DIC_0', slug: 'general' }, ...(category ? [{ id: 'DIC_1', slug: 'community-baseline' }] : [])] } };
+      else if (query.includes('discussions(')) repository = variables.cat === 'DIC_1' && { discussions: { pageInfo: { hasNextPage: false, endCursor: null }, nodes: [thread('D_readme', 6), thread('D_submit', 7)] } };
       else {
         const list = variables.id === 'D_submit' ? all : chat;
         const start = Number(variables.after || 0);

@@ -28,17 +28,19 @@ export async function gql(query, variables, { token, fetchImpl = fetch }) {
   }
 }
 
-const Q_CATEGORY = 'query category($owner:String!,$name:String!,$slug:String!){repository(owner:$owner,name:$name){hasDiscussionsEnabled discussionCategory(slug:$slug){id}}}';
+// listed, not looked up: discussionCategory(slug:) answers NOT_FOUND to the workflow token (and for a missing category)
+const Q_CATEGORY = 'query category($owner:String!,$name:String!){repository(owner:$owner,name:$name){hasDiscussionsEnabled discussionCategories(first:50){nodes{id slug}}}}';
 const Q_THREADS = 'query threads($owner:String!,$name:String!,$cat:ID!,$after:String){repository(owner:$owner,name:$name){discussions(first:50,after:$after,categoryId:$cat){pageInfo{hasNextPage endCursor} nodes{id number url closed}}}}';
 const Q_COMMENTS = 'query comments($id:ID!,$after:String){node(id:$id){... on Discussion{comments(first:100,after:$after){pageInfo{hasNextPage endCursor} nodes{createdAt lastEditedAt isMinimized body author{__typename login ... on User{createdAt}}}}}}}';
 
 export async function collect({ owner, name, token, submitNumber, fetchImpl }) {
   const opts = { token, fetchImpl };
-  const repo = (await gql(Q_CATEGORY, { owner, name, slug: CATEGORY_SLUG }, opts)).repository;
-  if (!repo?.hasDiscussionsEnabled || !repo.discussionCategory) return { comments: [], submit: null, missing: true };
+  const repo = (await gql(Q_CATEGORY, { owner, name }, opts)).repository;
+  const category = repo?.hasDiscussionsEnabled && repo.discussionCategories.nodes.find((c) => c.slug === CATEGORY_SLUG);
+  if (!category) return { comments: [], submit: null, missing: true };
   const threads = [];
   for (let after = null, page = 0; page < 20; page++) {
-    const d = (await gql(Q_THREADS, { owner, name, cat: repo.discussionCategory.id, after }, opts)).repository.discussions;
+    const d = (await gql(Q_THREADS, { owner, name, cat: category.id, after }, opts)).repository.discussions;
     threads.push(...d.nodes);
     if (!d.pageInfo.hasNextPage) break;
     after = d.pageInfo.endCursor;
