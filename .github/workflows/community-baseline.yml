@@ -1,0 +1,56 @@
+name: community-baseline
+
+# Reads the opt-in submissions in the "Community Baseline" discussion category and publishes
+# community.json on the community-data branch (mirrored to Gitee with every other branch).
+
+on:
+  schedule:
+    - cron: '17 */3 * * *'
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: community-baseline
+  cancel-in-progress: false
+
+jobs:
+  aggregate:
+    if: github.repository == 'HoneyMeta/ccfingerprint'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write      # push community.json to the community-data branch
+      discussions: read    # read the submission comments
+    env:
+      SUBMIT_DISCUSSION: '5' # number of the open submissions thread
+    steps:
+      - name: Check out the code (default branch)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Check out the data branch
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: community-data
+          path: _data
+
+      - name: Aggregate
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node .github/scripts/community-aggregate.mjs "$RUNNER_TEMP/community.json"
+
+      - name: Publish if changed
+        working-directory: _data
+        run: |
+          set -euo pipefail
+          cp "$RUNNER_TEMP/community.json" community.json
+          git add community.json
+          if git diff --cached --quiet; then
+            echo "no change"
+            exit 0
+          fi
+          git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
+            commit -q -m "community baseline $(date -u +%F)"
+          git push -q origin HEAD:community-data

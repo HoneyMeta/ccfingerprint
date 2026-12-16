@@ -103,7 +103,10 @@ footer a{color:inherit}
 export function renderHtml(md, { title = 'ccfingerprint report', badge, generatedAt = new Date().toISOString() } = {}) {
   let body = markdownToHtml(md);
   if (badge && LEVEL_TEXT[badge.level]) {
-    const pill = `<div class="badge ${badge.level}"><b>${esc(badge.confidence)}/100</b><span>${esc(LEVEL_TEXT[badge.level])}</span></div>`;
+    // a report without a score (anchor check) passes its verdict as `text`
+    const pill = badge.text
+      ? `<div class="badge ${badge.level}"><b>${esc(badge.text)}</b></div>`
+      : `<div class="badge ${badge.level}"><b>${esc(badge.confidence)}/100</b><span>${esc(LEVEL_TEXT[badge.level])}</span></div>`;
     body = body.replace(/(<\/h1>)/, `$1\n${pill}`);
   }
   return `<!doctype html>

@@ -7,13 +7,14 @@ import { compareReports, renderCompare } from './compare.js';
 import { appendHistory, historyRecord } from './history.js';
 import { renderHtml } from './html.js';
 import { runIq, scoreIq, renderIq, iqJson, iqHistoryRecord, appendIqHistory, randomSeed, IQ_LEVELS, requestExtras } from './iq.js';
+import { BASELINE_DIR, badgeOf, LABEL as ANCHOR_LABEL, checkAndRecord, checkJson, currentAnchor, lineFile, loadLine, renderCheck, validName } from './baseline.js';
 
 // `ccfp run --config ccfp.config.json`: probe several endpoints in one go (optionally against an
 // official endpoint probed in the same run), write one report per endpoint plus a comparison,
 // append to a history file and flag endpoints that changed since the previous run.
 // `ccfp watch` is the same thing on a timer.
 
-const SHARED = ['lang', 'quick', 'runs', 'canary', 'concurrency', 'timeout', 'maxTokens', 'temperature', 'api', 'apiKeyEnv', 'model', 'baseUrl', 'baseline', 'iq', 'audio'];
+const SHARED = ['lang', 'quick', 'runs', 'canary', 'concurrency', 'timeout', 'maxTokens', 'temperature', 'api', 'apiKeyEnv', 'model', 'baseUrl', 'baseline', 'iq', 'audio', 'anchor'];
 const SECRET_KEYS = /^(api[-_]?key|key|token|authorization|secret)$/i;
 
 const camel = (k) => k.replace(/[-_]([a-z])/g, (_, c) => c.toUpperCase());
@@ -52,6 +53,7 @@ export function loadConfig(raw) {
     names.add(ep.name);
     if (!ep.baseUrl || !ep.model) return { error: `config endpoints[${i}] (${ep.name}): "baseUrl" and "model" are required` };
     if (ep.iq && typeof ep.iq === 'object' && ep.iq.level && !IQ_LEVELS.includes(ep.iq.level)) return { error: `config endpoints[${i}] (${ep.name}): iq.level must be one of ${IQ_LEVELS.join(', ')}` };
+    if (ep.anchor != null && !validName(ep.anchor)) return { error: `config endpoints[${i}] (${ep.name}): "anchor" must be the name of an anchor made with ccfp baseline pin` };
     endpoints.push(ep);
   }
   // an endpoint used as another one's baseline is probed first
@@ -68,6 +70,7 @@ export function loadConfig(raw) {
     lang: cfg.lang || 'zh',
     outDir: cfg.outDir || 'ccfp-runs',
     history: cfg.history === false ? null : cfg.history || null,
+    baselineDir: cfg.baselineDir || BASELINE_DIR,
     html: cfg.html !== false,
     failUnder: cfg.failUnder,
     failOnDrift: !!cfg.failOnDrift
@@ -166,6 +169,26 @@ export async function runOnce(raw, { configDir = '.', env = process.env, fetchIm
       entry.iq = iv;
       entry.drift = [...drift, ...iqDrift];
     }
+    if (ep.anchor) {
+      // the anchor decides protocol, level, effort …; a failed check must not lose the rest of the run
+      try {
+        const dir = at(settings.baselineDir);
+        const line = loadLine(lineFile(dir, ep.anchor));
+        if (!line) throw new Error(`no anchor "${ep.anchor}" in ${dir}`);
+        const want = currentAnchor(line).params.protocol;
+        if (want !== params.protocol) throw new Error(`the anchor uses --api ${want}, this endpoint ${params.protocol}`);
+        const res = await checkAndRecord({ dir, name: ep.anchor, subject: { baseUrl: params.baseUrl, model: params.model, apiKey: params.apiKey, concurrency: params.concurrency, timeoutMs: Math.max(300000, params.timeoutMs), retries: ep.retries, fetchImpl } });
+        const amd = renderCheck(res, { name: ep.anchor });
+        fs.writeFileSync(`${base}.anchor.md`, amd, 'utf-8');
+        if (settings.html) fs.writeFileSync(`${base}.anchor.html`, renderHtml(amd, { title: `ccfp baseline · ${ep.name}`, badge: badgeOf(res.verdict) }), 'utf-8');
+        log(`  anchor ${ep.anchor}: ${res.verdict}`);
+        entry.anchor = res;
+        if (res.level) entry.drift = [...entry.drift, { kind: 'anchor', strong: res.level === 2, message: `锚点对比 ${ep.anchor}：${ANCHOR_LABEL[res.verdict]}，详见 ${slug(ep.name)}.anchor.md / anchor check, see ${slug(ep.name)}.anchor.md` }];
+      } catch (e) {
+        entry.anchorError = e.message;
+        log(`  anchor skipped: ${e.message}`);
+      }
+    }
     results.push(entry);
   }
 
@@ -186,6 +209,19 @@ export async function runOnce(raw, { configDir = '.', env = process.env, fetchIm
         summary += `| ${r.name} | ${r.iq.label} | ${r.iq.score ?? '-'} | ${pctOf(r.iq.l3)} | ${r.iq.reasoning.median ?? '-'} | ${c ? (c.error ? 'error' : `${Object.values(c.found).filter(Boolean).length}/3`) : '-'} |\n`;
       }
       for (const r of withIq) for (const f of r.iq.flags) summary += `- ${r.name}: ${f.strong ? '**[强 / strong]** ' : ''}${f.message}\n`;
+    }
+    const withAnchor = ok.filter((r) => r.anchor || r.anchorError);
+    if (withAnchor.length) {
+      summary += '\n## 锚点对比 / Anchor check\n';
+      summary += '| 端点 / endpoint | 锚点 / anchor | 结论 / verdict | 难题 本次 / hard, this check | 难题 锚点 / hard, anchor | token 比 / ratio | 第几次 / check no. |\n|---|---|---|---|---|---|---|\n';
+      for (const r of withAnchor) {
+        if (r.anchorError) {
+          summary += `| ${r.name} | - | 跳过 / skipped: ${r.anchorError.replace(/\|/g, '/').slice(0, 160)} | | | | |\n`;
+          continue;
+        }
+        const { anchor: a, record: c } = r.anchor;
+        summary += `| ${r.name} | ${a.id} | ${ANCHOR_LABEL[r.anchor.verdict]} | ${c.hard ? c.hard.join('/') : '-'} | ${a.summary.hard.join('/')} | ${c.ratio == null ? '-' : `${Math.round(c.ratio * 100)}%`} | ${r.anchor.checkNo} |\n`;
+      }
     }
     const changed = ok.filter((r) => r.drift.length);
     if (changed.length) {
@@ -230,7 +266,7 @@ function resultJson(r) {
     at: r.at,
     out_dir: r.outDir,
     history: r.historyFile,
-    endpoints: r.results.map((x) => (x.error ? { name: x.name, error: x.error } : { name: x.name, file: x.file, ...verdictJson(x.verdict, r.dataset), ...(x.iq ? { iq: iqJson(x.iq) } : {}) }))
+    endpoints: r.results.map((x) => (x.error ? { name: x.name, error: x.error } : { name: x.name, file: x.file, ...verdictJson(x.verdict, r.dataset), ...(x.iq ? { iq: iqJson(x.iq) } : {}), ...(x.anchor ? { anchor: checkJson(x.anchor, {}) } : {}) }))
   };
 }
 

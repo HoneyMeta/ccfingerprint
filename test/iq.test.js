@@ -7,113 +7,15 @@ import { spawnSync } from 'child_process';
 import { fileURLToPath } from 'url';
 import {
   buildTasks, gradeAnswer, extractAnswer, buildHaystack, gradeLongOutput, runIq, scoreIq, renderIq, iqJson,
-  modelClass, buildSheet, gradeSheet, detectIqDrift, appendIqHistory, iqHistoryRecord, taskPrompt, requestExtras, iqParams
+  modelClass, buildSheet, gradeSheet, detectIqDrift, appendIqHistory, iqHistoryRecord, taskPrompt, requestExtras, iqParams, generatorId, IQ_LEVELS
 } from '../src/iq.js';
 import { parseResponse } from '../src/probe.js';
 import { runOnce } from '../src/run.js';
 import { readHistory, analyzeHistory } from '../src/history.js';
+import { solve, kindOf } from './helpers/fake-api.js';
 
 const CLI = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'bin', 'ccfp.js');
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'ccfp-iq-'));
-
-// Independent re-computation of a task's answer from its English prompt (guards prompt/answer drift).
-function recompute(t) {
-  const p = t.en;
-  switch (t.kind) {
-    case 'mul': {
-      const [, a, b] = p.match(/of (\d+) × (\d+)/);
-      return (BigInt(a) * BigInt(b)).toString();
-    }
-    case 'letters': {
-      const [, ch] = p.match(/letter "(\w)"/);
-      const s = p.split('\n')[1].replace(/ /g, '');
-      return String([...s].filter((c) => c === ch).length);
-    }
-    case 'listops': {
-      let list = p.match(/starts as \[([^\]]*)\]/)[1].split(', ').map(Number);
-      for (const line of p.split('\n').slice(1)) {
-        let m;
-        if ((m = line.match(/append (\d+)/))) list.push(Number(m[1]));
-        else if (/remove the first/.test(line)) list.shift();
-        else if (/remove the last/.test(line)) list.pop();
-        else if ((m = line.match(/swap the elements at positions (\d+) and (\d+)/))) {
-          const [i, j] = [Number(m[1]) - 1, Number(m[2]) - 1];
-          [list[i], list[j]] = [list[j], list[i]];
-        } else if (/reverse/.test(line)) list.reverse();
-        else if ((m = line.match(/insert (\d+) at position (\d+)/))) list.splice(Number(m[2]) - 1, 0, Number(m[1]));
-        else if ((m = line.match(/rotate left by (\d+)/))) list = [...list.slice(Number(m[1])), ...list.slice(0, Number(m[1]))];
-      }
-      return `[${list.join(', ')}]`;
-    }
-    case 'modpow': {
-      const [, a, b, m] = p.match(/Compute (\d+)\^(\d+) mod (\d+)/).map(Number);
-      let r = 1;
-      for (let i = 0; i < b; i++) r = (r * a) % m;
-      return String(r);
-    }
-    case 'crt': {
-      const pairs = [...p.matchAll(/n mod (\d+) = (\d+)/g)].map((m) => [Number(m[1]), Number(m[2])]);
-      for (let n = 1; ; n++) if (pairs.every(([m, r]) => n % m === r)) return String(n);
-    }
-    case 'code': {
-      const [, x0, y0] = p.match(/x, y = (\d+), (\d+)/).map(Number);
-      const n = Number(p.match(/range\((\d+)\)/)[1]);
-      const m = Number(p.match(/i\) % (\d+)/)[1]);
-      const c = Number(p.match(/y = \(y \+ x\) % (\d+)/)[1]);
-      let x = x0;
-      let y = y0;
-      for (let i = 0; i < n; i++) {
-        x = x % 3 === 0 ? Math.floor(x / 3) + y : (x * 2 + i) % m;
-        y = (y + x) % c;
-      }
-      return String(x * 1000 + y);
-    }
-    case 'dates': {
-      const ds = [...p.matchAll(/(\d{4}-\d{2}-\d{2})/g)].map((m) => Date.parse(`${m[1]}T00:00:00Z`));
-      if (t.level === 1) return ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'][new Date(ds[1]).getUTCDay()];
-      return String(Math.round((ds[1] - ds[0]) / 86400000));
-    }
-    case 'inclusion': {
-      const [, N, a, b, c] = p.match(/from 1 to (\d+) inclusive are divisible by (\d+) or (\d+) but not by (\d+)/).map(Number);
-      let k = 0;
-      for (let i = 1; i <= N; i++) if ((i % a === 0 || i % b === 0) && i % c !== 0) k++;
-      return String(k);
-    }
-    case 'sorting': {
-      const words = p.split('\n')[1].split(' ');
-      const k = Number(p.match(/position (\d+)/)[1]);
-      const sorted = t.level === 2 ? [...words].sort() : [...words].sort((x, y) => x.length - y.length || y.localeCompare(x));
-      return sorted[k - 1];
-    }
-    case 'base': {
-      if (t.level === 2) return Number(p.match(/number (\d+)/)[1]).toString(7);
-      return parseInt(p.match(/base-12 number (\w+)/)[1], 12).toString(5);
-    }
-    case 'knights': {
-      const names = p.match(/people: ([^.]+)\./)[1].split(', ');
-      const says = p.split('\n').filter((l) => / says: /.test(l)).map((l) => l.match(/says: "(.*)"/)[1]);
-      const idx = (n) => names.indexOf(n);
-      const sols = [];
-      for (let mask = 0; mask < 1 << names.length; mask++) {
-        const k = (i) => !!(mask & (1 << i));
-        const truth = (s) => {
-          let m;
-          if ((m = s.match(/^(\w+) is a knight\.$/))) return k(idx(m[1]));
-          if ((m = s.match(/^(\w+) is a knave\.$/))) return !k(idx(m[1]));
-          if ((m = s.match(/^(\w+) and (\w+) are the same type\.$/))) return k(idx(m[1])) === k(idx(m[2]));
-          if ((m = s.match(/^At least one of (\w+) and (\w+) is a knave\.$/))) return !k(idx(m[1])) || !k(idx(m[2]));
-          if ((m = s.match(/^Exactly (\d+) of the \d+ of us are knights\.$/))) return names.filter((_, i) => k(i)).length === Number(m[1]);
-          throw new Error(`unparsed: ${s}`);
-        };
-        if (says.every((s, i) => truth(s) === k(i))) sols.push(mask);
-      }
-      assert.strictEqual(sols.length, 1, 'knights puzzle must have exactly one solution');
-      const ks = names.filter((_, i) => sols[0] & (1 << i));
-      return ks.length ? ks.join(', ') : 'none';
-    }
-    default: throw new Error(t.kind);
-  }
-}
 
 // A fake OpenAI-compatible endpoint. `mode`: 'good' answers everything and reasons; 'degraded' fails
 // the hard tasks, reports no reasoning and only sees the second half of long prompts.
@@ -166,7 +68,8 @@ describe('iq task generation', () => {
   it('every prompt matches its expected answer (independent re-computation, 150 seeds)', () => {
     for (let seed = 1; seed <= 150; seed++) {
       for (const t of buildTasks(seed * 7919, 'standard')) {
-        assert.strictEqual(recompute(t), t.answer, `${t.id} seed ${seed * 7919}`);
+        assert.deepStrictEqual(kindOf(t.en), { kind: t.kind, level: t.level });
+        assert.strictEqual(solve(t.en), t.answer, `${t.id} seed ${seed * 7919}`);
         assert.ok(gradeAnswer(t, `ANSWER: ${t.answer}`), `own answer must pass: ${t.id}`);
         assert.ok(t.zh && t.en && !/undefined|NaN/.test(t.zh + t.en), t.id);
       }
@@ -179,6 +82,41 @@ describe('iq task generation', () => {
       if (t.answer === wrong || (t.grade === 'set' && t.answer === 'none')) continue;
       assert.ok(!gradeAnswer(t, `ANSWER: ${wrong}`), t.id);
     }
+  });
+});
+
+describe('iq generator identity', () => {
+  it('is pinned, differs per level and is the same in another process', () => {
+    const ids = Object.fromEntries(IQ_LEVELS.map((l) => [l, generatorId(l)]));
+    // If this fails, a seed now yields other tasks, the prompt wording changed, or answers are graded differently.
+    // That is allowed, but anchors and community groups made before the change are no longer comparable: update
+    // the ids AND say so in the CHANGELOG. If grading changed in a way these ids missed, bump IQ_VERSION.
+    assert.deepStrictEqual(ids, { quick: '1.c8c143d8f8f6', standard: '1.11a4c8ca780e', full: '1.db46f14c97da' });
+    const out = spawnSync(process.execPath, ['--input-type=module', '-e', "import { generatorId } from './src/iq.js'; console.log(generatorId('quick'))"], { cwd: path.join(path.dirname(CLI), '..'), encoding: 'utf-8' });
+    assert.strictEqual(out.stdout.trim(), ids.quick);
+  });
+
+  it('travels with reports, history and JSON; reports of different generators are only roughly comparable', async () => {
+    const run = (fetchImpl) => runIq({ baseUrl: 'https://relay.example/v1', apiKey: 'k', model: 'gpt-6.1', lang: 'en', level: 'quick', seed: 9, context: 0, maxTokens: 5000, fetchImpl });
+    const r = await run(fakeFetch({ seed: 9, level: 'quick' }));
+    assert.strictEqual(r.generator, generatorId('quick'));
+    assert.strictEqual(r.api.max_tokens, 5000);
+    assert.strictEqual(gradeSheet('1: 2', 5).generator, generatorId('quick'));
+    const v = scoreIq(r, { baseline: r });
+    assert.ok(!v.flags.length, JSON.stringify(v.flags));
+    assert.strictEqual(iqJson(v).generator, r.generator);
+    assert.ok(renderIq(v, r).includes(`gen ${r.generator}`));
+    const other = scoreIq(r, { baseline: { ...r, generator: '1.000000000000' } });
+    assert.deepStrictEqual(other.flags.map((f) => f.kind), ['baseline-generator']);
+    assert.strictEqual(other.level, 'trustworthy');
+    assert.ok(!scoreIq(r, { baseline: { ...r, generator: undefined } }).flags.length); // 2.6.0–2.9.0 reports
+
+    const now = iqHistoryRecord(r, v);
+    assert.strictEqual(now.generator, r.generator);
+    const worse = { ...now, score: now.score - 40 };
+    assert.ok(detectIqDrift(now, worse).some((d) => d.kind === 'iq-score'));
+    assert.ok(!detectIqDrift({ ...now, generator: '1.000000000000' }, worse).some((d) => d.kind === 'iq-score'));
+    assert.ok(detectIqDrift({ ...now, generator: undefined }, worse).some((d) => d.kind === 'iq-score'));
   });
 });
 

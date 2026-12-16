@@ -9,6 +9,8 @@ import { run } from '../src/run.js';
 import { history } from '../src/history.js';
 import { iq } from '../src/iq.js';
 import { models } from '../src/models.js';
+import { baselinePin, baselineCheck, baselineShow } from '../src/baseline.js';
+import { communitySubmit, communityCompare } from '../src/community-client.js';
 import { readFileSync } from 'fs';
 import { fileURLToPath } from 'url';
 import { dirname, join } from 'path';
@@ -112,6 +114,94 @@ program
   .option('--html <path>', 'Also save a shareable HTML report / 另存 HTML 报告')
   .action(async (options) => {
     await iq(options);
+  });
+
+const baseline = program
+  .command('baseline')
+  .description('Pin an official result as a fixed anchor and compare every later check with it / 录制固定锚点，长期对比');
+
+const anchorDir = (cmd) => cmd.option('--dir <dir>', 'Where anchors live / 锚点目录', 'ccfp-baselines');
+
+anchorDir(baseline
+  .command('pin')
+  .description('Record an anchor: 10 rounds of fresh tasks, 121 requests at quick / 录制锚点')
+  .requiredOption('--name <name>', 'Anchor name, also the file name / 锚点名'))
+  .option('--base-url <url>', 'Endpoint base URL, ideally the official API / 最好是官方接口')
+  .option('--model <id>', 'Model ID to request')
+  .option('--api <protocol>', 'openai (default), responses, anthropic or gemini')
+  .option('--api-key-env <name>', 'Environment variable holding the API key (default CCFP_API_KEY; fallback: OPENAI_API_KEY / ANTHROPIC_API_KEY / GEMINI_API_KEY)')
+  .option('--level <set>', 'quick (12 tasks per round, default) | standard (23) | full (46)')
+  .option('--rounds <n>', 'Rounds to record, at least 6; use 20 if relays will be checked against the anchor / 录制轮数', '10')
+  .option('--reasoning-effort <level>', 'Reasoning effort, locked into the anchor / 推理强度，随锚点锁定')
+  .option('--thinking-budget <tokens>', 'Fixed thinking budget: older Claude models (before 4.7) and Gemini 2.5 only')
+  .option('--max-tokens <n>', 'max_tokens per request')
+  .option('--context <tokens>', 'Long-context prompt size, e.g. 32k; 0 = off (default by level: 8k / 32k / 100k)')
+  .option('--repin', 'Pin again under the same name; options not given come from the current anchor, which is kept / 重新录制，旧锚点保留', false)
+  .option('--note <text>', 'Free text stored with the anchor / 备注')
+  .option('--concurrency <n>', 'Parallel requests (default 4)')
+  .option('--timeout <seconds>', 'Per-request timeout (default 300)')
+  .option('--lang <language>', 'Language of the tasks and messages: zh (default) or en')
+  .option('--json', 'Print JSON', false)
+  .action(async (options) => {
+    await baselinePin(options);
+  });
+
+anchorDir(baseline
+  .command('check')
+  .description('One round of fresh tasks (13 requests at quick) against the anchor; results accumulate / 与锚点对比，结果会累积')
+  .requiredOption('--name <name>', 'Anchor name / 锚点名'))
+  .option('--base-url <url>', 'Endpoint to check (default: the anchor\'s own) / 要检查的接口，默认是锚点自己的')
+  .option('--model <id>', 'Model ID on that endpoint (default: the anchor\'s)')
+  .option('--api-key-env <name>', 'Environment variable holding the API key')
+  .option('--rounds <n>', 'Rounds in this check; more rounds find a change sooner / 本次轮数', '1')
+  .option('--community', 'Also compare with the community baseline / 同时与社区共享基准对照', false)
+  .option('--output <path>', 'Markdown output file', 'ccfp-baseline.md')
+  .option('--html <path>', 'Also save a shareable HTML report / 另存 HTML 报告')
+  .option('--json', 'Print JSON instead of Markdown', false)
+  .option('--fail-on-drift', 'Exit with code 2 when the verdict is "confirmed" / 确认下降时退出码为 2', false)
+  .option('--fail-on-suspect', 'Exit with code 2 when the verdict is "suspect" or "confirmed" / 可疑或确认时退出码为 2', false)
+  .option('--concurrency <n>', 'Parallel requests (default 4)')
+  .option('--timeout <seconds>', 'Per-request timeout (default 300)')
+  .option('--lang <language>', 'Language of the messages (zh, en); the tasks keep the anchor\'s language', 'zh')
+  .action(async (options) => {
+    await baselineCheck(options);
+  });
+
+anchorDir(baseline
+  .command('show')
+  .description('List the anchors, or show one anchor chain with its checks / 查看锚点与检查记录')
+  .option('--name <name>', 'Anchor name / 锚点名'))
+  .option('--last <n>', 'Checks to list per endpoint', '20')
+  .option('--html <path>', 'Also save a shareable HTML report / 另存 HTML 报告')
+  .option('--json', 'Print JSON instead of Markdown', false)
+  .option('--lang <language>', 'Language (zh, en)', 'zh')
+  .action((options) => {
+    baselineShow(options);
+  });
+
+const community = program
+  .command('community')
+  .description('Opt-in shared baseline: did the official side change, or only your line? / 社区共享基准（自愿）');
+
+anchorDir(community
+  .command('submit [report]')
+  .description('Preview the comment for a ccfp iq report; only --yes posts it, through your own gh / 预览提交内容，加 --yes 才会发送')
+  .option('--name <name>', 'Use the latest check of this anchor / 用这个锚点最近一次检查'))
+  .option('--yes', 'Post it as a public comment under your GitHub account / 确认提交（公开回帖）', false)
+  .option('--lang <language>', 'Language (zh, en)', 'zh')
+  .action(async (report, options) => {
+    await communitySubmit(report, options);
+  });
+
+anchorDir(community
+  .command('compare [report]')
+  .description('Compare a ccfp iq report or an anchor\'s recent checks with the community file; without either, list its groups / 与社区数据对照')
+  .option('--name <name>', 'Use this anchor\'s checks of the last 7 days / 用这个锚点最近 7 天的检查'))
+  .option('--refresh', 'Ignore the 3-hour cache', false)
+  .option('--json', 'Print JSON', false)
+  .option('--lang <language>', 'Language (zh, en)', 'zh')
+  .action(async (report, options) => {
+    await communityCompare(report, options);
   });
 
 program

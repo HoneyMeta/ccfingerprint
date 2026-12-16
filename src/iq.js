@@ -1,3 +1,4 @@
+import crypto from 'crypto';
 import fs from 'fs';
 import path from 'path';
 import { endpointUrl, callModel, probeParams } from './probe.js';
@@ -466,6 +467,48 @@ export function gradeLongOutput(text) {
   return { reached, complete: reached >= LONG_N };
 }
 
+// ---------- generator identity ----------
+
+// Two reports are comparable only when the same seed yields the same tasks, worded and graded the same way.
+// This id is a hash of what the generator PRODUCES for 16 fixed seeds and of what the grader RETURNS for 10
+// reply shapes, so refactoring does not change it and a changed task, wording or grading rule does.
+// A grading change that only shows outside these shapes needs a manual IQ_VERSION bump.
+const GENERATOR_SEEDS = 16;
+const withCommas = (s) => String(s).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+const GRADE_SHAPES = [
+  (a) => `ANSWER: ${a}`,
+  (a) => `Let me think step by step.\n\n**Final answer:** ${a}.`,
+  (a) => `推理过程略。\n答案：${a}。`,
+  (a) => `Some work\n${a}`,
+  (a) => `ANSWER: \\boxed{${a}}`,
+  (a) => `ANSWER: \`${String(a).toUpperCase()}\``,
+  (a) => `ANSWER: ${withCommas(a)}`,
+  (a) => `ANSWER: x${a}9`, // wrong on purpose
+  (a) => `ANSWER: ${a}\nANSWER: none`, // the last ANSWER line wins
+  () => ''
+];
+const generatorIds = new Map();
+
+// e.g. "1.dfa8716d3a9b"; one id per level, so a new task kind in "standard" leaves "quick" anchors comparable.
+export function generatorId(level = 'standard') {
+  if (generatorIds.has(level)) return generatorIds.get(level);
+  const h = crypto.createHash('sha256');
+  h.update(`ccfp-iq-generator\n${level}\n`);
+  h.update(JSON.stringify(SYSTEM));
+  for (let seed = 1; seed <= GENERATOR_SEEDS; seed++) {
+    for (const t of buildTasks(seed, level)) {
+      h.update(JSON.stringify([t.id, t.kind, t.level, t.grade, t.answer, taskPrompt(t, 'zh'), taskPrompt(t, 'en')]));
+      h.update(GRADE_SHAPES.map((f) => (gradeAnswer(t, f(t.answer)) ? 1 : 0)).join(''));
+      h.update('\n');
+    }
+  }
+  const hay = buildHaystack(1, 2000);
+  h.update(JSON.stringify([hay.prompt, hay.codes]));
+  const id = `${IQ_VERSION}.${h.digest('hex').slice(0, 12)}`;
+  generatorIds.set(level, id);
+  return id;
+}
+
 // ---------- calling the endpoint ----------
 
 // Claude models from 4.6 on take adaptive thinking; from 4.7 on the API rejects thinking.type "enabled" (400).
@@ -612,11 +655,12 @@ export async function runIq(options) {
     tool: 'ccfingerprint',
     kind: 'iq',
     iq_version: IQ_VERSION,
+    generator: generatorId(level),
     generated_at: new Date().toISOString(),
     seed,
     level,
     lang,
-    api: { protocol, endpoint: host, model, reasoning_effort: reasoningEffort || null, thinking_budget: thinkingBudget || null },
+    api: { protocol, endpoint: host, model, reasoning_effort: reasoningEffort || null, thinking_budget: thinkingBudget || null, max_tokens: maxTokens || null },
     tasks: tasks.map(({ id, kind, level: l, answer, grade }) => ({ id, kind, level: l, expected: answer, grade })),
     rounds: roundResults,
     context: contextResult,
@@ -711,6 +755,9 @@ function speedStats(report) {
 }
 
 const pct = (x) => (x == null ? '-' : `${Math.round(x * 100)}%`);
+
+// Reports written before 2.10.0 carry no generator id: unknown, not different.
+const differentGenerator = (a, b) => !!(a?.generator && b?.generator && a.generator !== b.generator);
 
 export function scoreIq(report, { baseline } = {}) {
   const tasks = report.tasks;
@@ -855,6 +902,7 @@ export function scoreIq(report, { baseline } = {}) {
     const b = scoreIq(baseline);
     base = { score: b.score, l3: b.l3, reasoningMedian: b.reasoning.median, tps: b.speed.tokensPerSecond, sameSeed: baseline.seed === report.seed && baseline.level === report.level, model: baseline.api?.model };
     if (!base.sameSeed) flag('baseline-seed', false, `基准报告的题目不同（seed/level 不一致），只能粗略比较；建议用 --seed ${baseline.seed} --level ${baseline.level} 重测 / the baseline used other tasks (seed/level differ), so the comparison is rough; re-run with --seed ${baseline.seed} --level ${baseline.level}`);
+    if (differentGenerator(baseline, report)) flag('baseline-generator', false, `基准报告由另一版出题器生成（${baseline.generator} / 本次 ${report.generator}），题目不同，只能粗略比较 / the baseline was produced by another task generator (${baseline.generator}, this run ${report.generator}): other tasks, so the comparison is rough`);
     if (score != null && b.score != null) {
       const drop = b.score - score;
       if (drop >= 20) flag('baseline-score', true, `得分 ${score}，比官方基准 ${b.score} 低 ${drop} 分 / score ${score} is ${drop} points below the official baseline ${b.score}`);
@@ -880,7 +928,7 @@ export function scoreIq(report, { baseline } = {}) {
   }
 
   const strong = flags.filter((f) => f.strong && f.kind !== 'errors');
-  const soft = flags.filter((f) => !f.strong && !f.note && !['baseline-seed', 'errors'].includes(f.kind));
+  const soft = flags.filter((f) => !f.strong && !f.note && !['baseline-seed', 'baseline-generator', 'errors'].includes(f.kind));
   let level;
   if (inconclusive) level = 'questionable';
   else if (strong.length) level = 'untrustworthy';
@@ -896,6 +944,7 @@ export function scoreIq(report, { baseline } = {}) {
     endpoint: report.api?.endpoint || null,
     seed: report.seed,
     level_set: report.level,
+    generator: report.generator || null,
     score,
     l1,
     l2,
@@ -924,7 +973,7 @@ export function renderIq(v, report) {
   const L = [];
   L.push('# 降智检测 / Downgrade check');
   L.push('');
-  L.push(`> ${v.model || '-'} · ${v.endpoint || '-'} · seed ${v.seed} · ${v.level_set}${report.api?.reasoning_effort ? ` · reasoning_effort=${report.api.reasoning_effort}` : ''}`);
+  L.push(`> ${v.model || '-'} · ${v.endpoint || '-'} · seed ${v.seed} · ${v.level_set}${report.api?.reasoning_effort ? ` · reasoning_effort=${report.api.reasoning_effort}` : ''}${v.generator ? ` · gen ${v.generator}` : ''}`);
   L.push('');
   L.push(`**结论 / Verdict: ${v.label}** · 得分 / score **${v.score ?? '-'}**/100`);
   L.push('');
@@ -991,6 +1040,7 @@ export function iqJson(v) {
     endpoint: v.endpoint,
     seed: v.seed,
     level: v.level_set,
+    generator: v.generator,
     verdict: v.level,
     label: v.label,
     score: v.score,
@@ -1016,6 +1066,7 @@ export function iqHistoryRecord(report, v, { name, reportPath } = {}) {
     model: report.api?.model || null,
     protocol: report.api?.protocol || null,
     level: report.level,
+    generator: report.generator || null,
     verdict: v.level,
     score: v.score,
     hard: v.l3 == null ? null : Number(v.l3.toFixed(3)),
@@ -1034,7 +1085,7 @@ export function detectIqDrift(prev, cur) {
   if (!prev || !cur) return [];
   const out = [];
   const add = (kind, strong, message) => out.push({ kind, strong, message });
-  if (prev.level === cur.level && prev.score != null && cur.score != null && prev.score - cur.score >= 15) {
+  if (prev.level === cur.level && !differentGenerator(prev, cur) && prev.score != null && cur.score != null && prev.score - cur.score >= 15) {
     add('iq-score', prev.score - cur.score >= 25, `降智检测得分 ${prev.score} → ${cur.score} / downgrade-check score ${prev.score} → ${cur.score}`);
   }
   if (prev.reasoning_median >= 200 && cur.reasoning_median != null && cur.reasoning_median / prev.reasoning_median < 0.4) {
@@ -1088,6 +1139,7 @@ export function gradeSheet(text, seed, level = 'quick', model = null) {
     kind: 'iq',
     source: 'sheet',
     iq_version: IQ_VERSION,
+    generator: generatorId(level),
     generated_at: new Date().toISOString(),
     seed,
     level,

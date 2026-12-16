@@ -16,12 +16,12 @@
 
 **中文** · [English](README_EN.md) · 🌐 [详细介绍](https://honeymeta.com/ccfingerprint) · [Gitee 镜像](https://gitee.com/honeymeta/ccfingerprint)
 
-[安装](#-安装) · [工作原理](#-工作原理) · [检测中转站](#-直接检测-api-中转站ccfp-probe) · [降智检测](#-降智检测ccfp-iq) · [长期监控](#-批量检测与长期监控ccfp-run--ccfp-watch) · [更新日志](#-更新日志)
+[安装](#-安装) · [工作原理](#-工作原理) · [检测中转站](#-直接检测-api-中转站ccfp-probe) · [降智检测](#-降智检测ccfp-iq) · [长期锚点](#-长期锚点对比ccfp-baseline) · [社区基准](#-社区共享基准可选) · [批量监控](#-批量检测与长期监控ccfp-run--ccfp-watch) · [更新日志](#-更新日志)
 
 </div>
 
 > [!TIP]
-> **v2.9 自测留档 + 交叉判断：** 每次 `/fingerprint` 都会把结论和全过程（每道题的题目、模型原答、参考答案、判分、扣分明细）存进 `ccfp-records/` 下带时间戳的文件；AI 最后会告诉你“自测结果和过程在 …，复制下面文字到其它模型（如 Claude Code、ChatGPT、Antigravity 等）可进行交叉判断”，并给出一段可以直接粘贴的复核文本。另外修了一个评分漏洞：只猜对年份、说不出月份的答案不再算“知道”。[看详情 →](#-自测记录与交叉判断)
+> **v2.10 长期锚点 + 社区共享基准：** 如果官方自己悄悄降智，或者每次只掉一点，只和“上一次”比是看不出来的。现在可以用 `ccfp baseline pin` 把某一天的结果录成锚点，以后每次 `ccfp baseline check` 只花 13 个请求，都和它比，还会把历次结果累积起来判断。加 `--community` 可以看看别人走官方接口是不是也掉了：是官方变了，还是只有你这条线路有问题。提交数据完全自愿，默认什么都不上传。[看详情 →](#-长期锚点对比ccfp-baseline)
 
 **你是不是经常感觉 AI 模型"降智"了？怀疑实际使用的模型被偷偷替换，并非服务商所宣称的那个？**
 
@@ -38,6 +38,7 @@ CCFingerprint 是一个 AI 模型身份指纹识别工具。它让模型作答�
 - **看接口本身的信号**：返回的 `model` 字段、输入 token 数、`<think>` 标签、响应 id、推理 token 数。换模型、轮换路由、注入隐藏提示词都会在这里留下痕迹。
 - **和官方基准比**：先用官方 API 跑一次存成基准，再拿中转来比：是不是同一个分词器、有没有固定多出的 token，一比就知道。
 - **长期盯着**：`ccfp run` / `ccfp watch` 一次测多个端点并定时重复，和上次相比出现变化就报警，可以接 cron 和 CI。
+- **抓得住官方自己的慢性降智**：`ccfp baseline` 录一个固定锚点，长期和它比；社区共享基准帮你分清是官方变了，还是自己的线路有问题。
 - **报告能直接转发**：Markdown、独立 HTML（浅色 / 深色）、JSON；退出码适合 CI。
 
 ## 🚀 安装
@@ -218,6 +219,70 @@ ccfp iq --base-url https://relay.example.com/v1 --model gpt-5.5 --seed 123456 --
 - 输出：`ccfp-iq.json`（原始报告，`--from` 可重新评分）、`ccfp-iq.md`，可加 `--html`、`--json`；`--fail-under 70`、`--fail-on-downgrade` 用于 CI。
 - 单次结果有抽样误差，一两道题的差别说明不了什么；结论里的“强”信号才是硬证据。
 
+## 📌 长期锚点对比（`ccfp baseline`）
+
+`--baseline` 比的是同一时刻的官方和中转，`--history` 比的是上一次。官方自己统一降智，或者每次只掉一点，这两种都发现不了。做法是把某一天的结果录成**锚点**，以后一直和它比：
+
+```bash
+export CCFP_API_KEY=sk-...
+ccfp baseline pin --name gpt61 --base-url https://api.openai.com/v1 --model gpt-6.1 --reasoning-effort high   # 只需一次，121 个请求
+ccfp baseline check --name gpt61                                        # 以后每次 13 个请求
+ccfp baseline check --name gpt61 --base-url https://relay.example.com/v1 --api-key-env RELAY_KEY   # 拿中转和官方锚点比
+ccfp baseline show --name gpt61                                         # 看锚点和历次检查
+```
+
+- **录锚点**：默认 quick 档 10 轮，每轮都现场出新题，中转没法用缓存答案应付。协议、档位、语言、推理强度、max_tokens、长上下文长度和出题器编号会一起锁进锚点，之后的检查自动照用。录完会告诉你这个锚点最小能发现多大的降幅（10 轮约 13 个百分点）。要拿锚点去查中转，建议 `--rounds 20`。
+- **每次检查**：做一轮新题，结果按“接口 + 模型”累积；再把最近 1、2、4、8 … 次检查和此前的全部数据（锚点 + 更早的检查）各比一遍。突然掉和慢慢掉都能看到。
+- **结论**：
+
+  | 结论 | 判定线 |
+  |------|--------|
+  | 正常 | 没有越过下面任何一条线 |
+  | 可疑 | 正确率 p ≤ 0.0002；或推理 token 降到 80% 以下且 p ≤ 0.00001；或返回的 `model` 出现新值、推理 token 消失等信号 |
+  | 确认下降 | 正确率 p ≤ 0.00002；或推理 token 降到 70% 以下且 p ≤ 0.000001；或长上下文被截断 |
+  | 无法判断 | 出错的请求太多，这次不计入累积 |
+
+  报告里附差值和 95% 区间。p 是“如果什么都没变，出现这么大差距的概率”，不是“降智的概率”。
+- **要多久才能发现**（每天查一次，模拟结果）：
+
+  | 变化 | 报“可疑” | 报“确认” |
+  |------|----------|----------|
+  | 难题正确率 90% → 70%（之前正常了一个月） | 半数在第 6 次，九成在第 14 次以内 | 半数在第 9 次，九成在第 20 次以内 |
+  | 推理 token 少 40% | 4 次左右 | 4 次左右 |
+  | 每周掉 1 个百分点 | 第 13 周左右 | 第 16 周左右 |
+  | 什么都没变，连查 90 次（误报） | 1.6%；接口本身每天有些波动时 7.3% | 0.1%；有波动时 1.1% |
+
+  > 这些数字来自模拟，假设前沿模型难题正确率约 90%；还没有用真实接口长期校准过。如果接口每天的波动很大，误报会明显变多（最坏的模拟里，90 次检查有 35% 出现过“可疑”）。看到“可疑”请先多查几次。
+- **官方换版本了**：返回的 `model` 变了会提示。确认后运行 `ccfp baseline pin --name gpt61 --repin` 重新录制，参数沿用旧锚点；旧锚点会保留，`show` 会列出新旧锚点的差别。
+- **每天自动查**：在 `ccfp.config.json` 的端点里加 `"anchor": "gpt61"`，配合 `ccfp watch --every 1d` 或系统定时任务。只查一条线路时，直接把 `ccfp baseline check --name gpt61 --fail-on-drift` 放进定时任务就行：确认下降时退出码为 2（`--fail-on-suspect` 连“可疑”也算）。
+- **文件**：锚点和检查记录在 `ccfp-baselines/`，可以放进 git；里面有接口地址，但没有 key、题目和回答。
+- **局限**：每次只有 8 道难题，掉 10 个百分点要一个月左右才会报“可疑”，而且经常到不了“确认”；想更快就加 `--rounds 3`。出题器编号变了（ccfp 改了题目或判分）时旧锚点不能再用，会直接拒绝并提示重录。
+
+## 🌐 社区共享基准（可选）
+
+你自己的锚点只能从录制那天算起，也分不清“官方变了”和“只有我的线路有问题”。把很多人走官方接口的结果放在一起，就能分清。**默认什么都不上传。**
+
+```bash
+ccfp baseline check --name gpt61 --community      # 只看不传：顺便和社区数据对照
+ccfp community compare                            # 看社区里现在有哪些分组
+ccfp community submit --name gpt61                # 预览要提交的内容，什么都不发送
+ccfp community submit --name gpt61 --yes          # 确认后提交
+```
+
+| 对照结果 | 意思 |
+|----------|------|
+| 官方那边也下降了 | 多个账号走官方接口的结果从某天起一起掉了，更可能是官方变了 |
+| 问题更可能在你这条线路 | 社区的官方数据没变，你的明显更低 |
+| 一致 | 你的结果和社区的官方数据差不多 |
+| 数据不足 / 没有这组参数 | 这组参数不到 5 个账号、10 轮，不作判断。刚开始大部分分组都会是这样 |
+| 彼此不一致 | 走官方接口的提交之间分歧太大，不作判断 |
+
+- **提交会公开什么**：提交就是用**你自己的 GitHub 账号**在 [提交帖](https://github.com/HoneyMeta/ccfingerprint/discussions/5) 里发一条公开评论，内容是测试参数、每道题的对错和 token 数，以及线路类型（只有 official / other 一个词）。**不会包含** API key、Base URL、域名、中转站名字或别名、题目和回答。
+- **怎么提交**：`--yes` 通过你本机已登录的 [`gh`](https://cli.github.com/) 发送，ccfp 不碰 GitHub 凭据；没有 `gh` 就把预览内容原样贴过去。在国内连不上 GitHub 时，对照功能会自动改走 Gitee 镜像，但提交需要能访问 GitHub。
+- **规则**：每个账号、每组参数、每天只算一条；账号注册满 30 天；检测后 48 小时内提交；单个账号最多占三分之一，明显离群的账号会被剔除。想撤回就删掉自己的评论。完整规则见 [说明帖](https://github.com/HoneyMeta/ccfingerprint/discussions/4)。
+- **汇总**：GitHub Actions 每 3 小时把帖子汇总成 [`community.json`](https://github.com/HoneyMeta/ccfingerprint/blob/community-data/community.json)，脚本在 `.github/scripts/community-aggregate.mjs`，谁都可以自己重算一遍。
+- **它不能证明什么**：这些是自愿上报、无法核实的数字，是统计证据，不是对任何一家服务商的认定。
+
 ## 📈 批量检测与长期监控（`ccfp run` / `ccfp watch`）
 
 把端点写进一个 JSON 文件，例如 `ccfp.config.json`：
@@ -245,6 +310,7 @@ ccfp history ccfp-runs/history.jsonl --html history.html
 
 - 顶层的键对所有端点生效，单个端点可以覆盖。键名就是 `ccfp probe` 的选项（下划线或驼峰都行）：`base_url`、`model`、`api`、`api_key_env`、`quick`、`runs`、`canary`、`concurrency`、`timeout`、`max_tokens`、`temperature`、`lang`、`baseline`。
 - 加 `"iq": true`（或 `{"level": "standard", "context": 32000, "long_output": true, "reasoning_effort": "high"}`）会在每个端点上顺带跑 `ccfp iq`（默认 quick 档），同一轮所有端点用同一套题，并与 `baseline` 端点的结果对比；输出 `<name>.iq.json/.md/.html`，历史记在 `iq-history.jsonl`，汇总里多一张降智检测表。
+- 加 `"anchor": "gpt61"` 会把这个端点和 `ccfp baseline pin` 录好的锚点比一次（锚点目录用 `baseline_dir` 指定，默认 `ccfp-baselines`）；结果写进 `<name>.anchor.md/.html` 和汇总，越线时算一项变化。
 - `baseline` 可以写同一文件里另一个端点的名字（它会先测），也可以写一个已保存报告的路径。输入 token 只在同协议的端点之间比较（上例的 `relay-b` 只比较能力和知识）。
 - 运行设置：`out_dir`（默认 `ccfp-runs`）、`history`（默认 `<out_dir>/history.jsonl`）、`html`（默认 `true`）、`fail_under`、`fail_on_drift`。
 - `out_dir` 里的输出：`<name>.json`（原始报告）、`<name>.md` / `<name>.html`（鉴定结论）、`summary.md` / `summary.html`（所有端点并排 + 变化）、`history.jsonl`。
@@ -288,6 +354,8 @@ ccfp probe --base-url "$RELAY_URL" --model claude-sonnet-5-5 --quick --json --fa
 | `ccfp history [file]` | 查看历史和每次之间的变化 |
 | `ccfp iq --base-url <url> --model <id>` | 降智检测（选项见 `ccfp iq --help` 和上文） |
 | `ccfp iq --sheet` / `--grade <reply>` | 网页版降智自测：生成题单 / 给回复评分 |
+| `ccfp baseline pin` / `check` / `show` `--name <锚点>` | 录制锚点 / 和锚点对比并累积 / 查看锚点与历次检查 |
+| `ccfp community compare` / `submit` | 和社区共享基准对照 / 预览并提交自己的结果（加 `--yes` 才发送） |
 | `ccfp models [id]` | 查看模型身份表，或某个模型 ID 被识别成什么 |
 
 <details>
@@ -347,7 +415,18 @@ Skill 文件设置了 `disable-model-invocation: true`，只有你主动调用�
 
 ## 🆕 更新日志
 
-### v2.9
+### v2.10
+
+两项功能都来自 [@xiaoyumuxi](https://github.com/xiaoyumuxi) 在 [#3](https://github.com/HoneyMeta/ccfingerprint/issues/3) 里的提议。
+
+- **长期锚点**（`ccfp baseline pin / check / show`）：录一次，以后每次用 13 个请求和它比，结果会累积；能发现官方自己的降智和慢慢变差。
+  结论分正常、可疑、确认三档，附 95% 区间。`ccfp run` 的端点里写 `"anchor"` 也能用。
+- **社区共享基准**（`ccfp community compare / submit`、`check --community`）：分清是官方变了，还是你的线路有问题。提交完全自愿，先预览，加 `--yes` 才发。
+- **出题器编号**：`ccfp iq` 的报告多了 `generator` 字段。出题和判分的行为变了它才会变，编号不同的结果不再互相比较分数。
+  2.6.0–2.9.0 的旧报告没有这个字段，照常可用。
+
+<details>
+<summary><b>v2.9：自测记录、交叉判断文本、评分修正</b></summary>
 
 - **自测记录**：`ccfp verify` 每次在 `ccfp-records/` 下新建 `<时间>-<模型>.md`，包括结论、扣分明细（起始 100，逐项扣分）和全过程
   （每道题的题目、模型原答、参考答案、ccfp 判分）。目录自带 `.gitignore` / `.ignore`，不会进 git，也不会被助手搜索到。
@@ -358,6 +437,8 @@ Skill 文件设置了 `disable-model-invocation: true`，只有你主动调用�
   差得更远算答错。以前一个旧模型冒充新模型时，把每个没听说过的发布都答成“2026 年”也能拿到“可信”。推断“知道晚于自称截止的事件”
   只看完全答对的题。
 - `ccfp verify` 不给 `--lang` 时跟随报告的语言（以前英文报告也输出中文提示）。数据集仍是 2.8.0，基准和历史可以继续对比。
+
+</details>
 
 <details>
 <summary><b>v2.8：GPT-6.3 Astra、<code>--api responses</code>、音频探针</b></summary>

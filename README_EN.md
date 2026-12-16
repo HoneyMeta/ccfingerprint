@@ -17,16 +17,16 @@ context behind an API relay: one command tells you.</p>
 
 [中文](README.md) · **English** · 🌐 [Website](https://honeymeta.com/ccfingerprint)
 
-[Install](#-installation) · [How it works](#-how-it-works) · [Test a relay](#-test-an-api-relay-directly-ccfp-probe) · [Downgrade check](#-downgrade-check-ccfp-iq) · [Monitoring](#-monitor-several-relays-ccfp-run--ccfp-watch) · [Changelog](#-changelog)
+[Install](#-installation) · [How it works](#-how-it-works) · [Test a relay](#-test-an-api-relay-directly-ccfp-probe) · [Downgrade check](#-downgrade-check-ccfp-iq) · [Anchor](#-long-term-anchor-ccfp-baseline) · [Community baseline](#-community-baseline-opt-in) · [Monitoring](#-monitor-several-relays-ccfp-run--ccfp-watch) · [Changelog](#-changelog)
 
 </div>
 
 > [!TIP]
-> **New in v2.9: a record of every self-test, and a cross-check by another model.** Each `/fingerprint` run saves the verdict
-> and the whole process (every question, the model's own answer, the reference answer, ccfp's mark and how the score was
-> reached) to a timestamped file in `ccfp-records/`. The assistant then tells you where the file is and gives you a block of
-> text to paste into another model (e.g. Claude Code, ChatGPT, Antigravity) for a second opinion. Also fixed: an answer
-> that gets only the year right no longer counts as knowing the event. [Details →](#-self-test-record-and-cross-check)
+> **New in v2.10: a fixed anchor and an opt-in community baseline.** When the provider itself gets worse, or loses a little
+> each week, comparing with the previous run shows nothing. `ccfp baseline pin` records one day's results as an anchor; every
+> later `ccfp baseline check` costs 13 requests, compares with it and accumulates. `--community` tells you whether other
+> people on the official API dropped as well, or only your line did. Nothing is uploaded unless you ask for it.
+> [Details →](#-long-term-anchor-ccfp-baseline)
 
 **Ever feel like your AI assistant suddenly got "dumber"? Suspect the model was secretly swapped and isn't actually what the provider claims?**
 
@@ -48,6 +48,8 @@ CCFingerprint makes the model answer a set of probes, then scores the answers **
   relay: same tokenizer or not, a fixed number of extra tokens or not.
 - **Keeps watching**: `ccfp run` / `ccfp watch` test many endpoints on a schedule and alert when one changes;
   works with cron and CI.
+- **Catches a slow decline of the provider itself**: `ccfp baseline` keeps comparing with one fixed anchor, and the
+  opt-in community baseline tells a change on the official side from a problem with your line.
 - **Reports you can share**: Markdown, a self-contained HTML page (light/dark), JSON; CI-friendly exit codes.
 
 ## 🚀 Installation
@@ -230,6 +232,70 @@ A "downgrade" is usually one of the following, and each has a signal `ccfp iq` m
 - Output: `ccfp-iq.json` (raw; re-score with `--from`), `ccfp-iq.md`, optional `--html` / `--json`; `--fail-under 70` and `--fail-on-downgrade` for CI.
 - A single run has sampling noise; one or two tasks prove nothing. The **strong** findings are the hard evidence.
 
+## 📌 Long-term anchor (`ccfp baseline`)
+
+`--baseline` compares a relay with the official API at the same moment, and `--history` compares with the previous run. Neither notices that the provider itself got worse for everybody, or that a little is lost every week. Record one day's results as an **anchor** and keep comparing with it:
+
+```bash
+export CCFP_API_KEY=sk-...
+ccfp baseline pin --name gpt61 --base-url https://api.openai.com/v1 --model gpt-6.1 --reasoning-effort high --lang en   # once, 121 requests
+ccfp baseline check --name gpt61 --lang en                              # 13 requests each time
+ccfp baseline check --name gpt61 --base-url https://relay.example.com/v1 --api-key-env RELAY_KEY   # a relay against the official anchor
+ccfp baseline show --name gpt61                                         # the anchor and its checks
+```
+
+- **Pinning**: 10 rounds at `--level quick` by default, with new tasks in every round, so a relay cannot answer from a cache. Protocol, level, language, reasoning effort, max_tokens, long-context size and the task generator id are locked into the anchor and reused by every check. `pin` prints the smallest drop the anchor can detect (about 13 points with 10 rounds). Use `--rounds 20` if relays will be measured against the anchor.
+- **Checking**: one round of new tasks; results accumulate per endpoint and model. The most recent 1, 2, 4, 8 … checks are each compared with everything before them (the anchor plus the earlier checks), so both a sudden drop and a slow one show up.
+- **Verdicts**:
+
+  | Verdict | Threshold |
+  |---------|-----------|
+  | normal | none of the lines below is crossed |
+  | suspect | accuracy p ≤ 0.0002; or reasoning tokens at 80% or less with p ≤ 0.00001; or a signal such as a new returned `model` value or missing reasoning tokens |
+  | confirmed | accuracy p ≤ 0.00002; or reasoning tokens at 70% or less with p ≤ 0.000001; or a truncated long context |
+  | inconclusive | too many failed requests; the check is not counted |
+
+  The report gives the difference with its 95% interval. p is the chance of a gap this large if nothing changed, not the chance of a downgrade.
+- **How long it takes** (one check a day, simulated):
+
+  | Change | suspect | confirmed |
+  |--------|---------|-----------|
+  | hard tasks 90% → 70% after a normal month | half by check 6, 90% by check 14 | half by check 9, 90% by check 20 |
+  | reasoning tokens −40% | about 4 checks | about 4 checks |
+  | 1 point lost per week | around week 13 | around week 16 |
+  | nothing changed, 90 checks (false alarm) | 1.6%; 7.3% if the service wobbles a little from day to day | 0.1%; 1.1% with wobble |
+
+  > These figures come from a simulation that assumes a frontier model with about 90% on the hard tasks. They have not been calibrated against real services over time. If a service wobbles a lot from day to day, false alarms become much more frequent (35% of 90-check series showed "suspect" in the worst simulation). After a "suspect", check a few more times first.
+- **The provider switched versions**: a new returned `model` value is reported. If it is real, run `ccfp baseline pin --name gpt61 --repin`: the parameters come from the old anchor, which is kept, and `show` lists how the anchors differ.
+- **Every day, automatically**: add `"anchor": "gpt61"` to an endpoint in `ccfp.config.json` and use `ccfp watch --every 1d` or the system scheduler. For a single line, schedule `ccfp baseline check --name gpt61 --fail-on-drift`: exit code 2 when the drop is confirmed (`--fail-on-suspect` includes "suspect").
+- **Files**: anchors and checks live in `ccfp-baselines/` and can go into git. They contain the endpoint address, but no key, task or answer.
+- **Limits**: a check has only 8 hard tasks. A 10-point drop takes about a month to show as "suspect" and often never reaches "confirmed"; `--rounds 3` is faster. When the generator id changes (ccfp changed its tasks or grading), an old anchor is refused with a hint to pin again.
+
+## 🌐 Community baseline (opt-in)
+
+Your own anchor only starts on the day you pinned it, and it cannot tell "the provider changed" from "only my line has a problem". Many people's results on the official API can. **Nothing is uploaded by default.**
+
+```bash
+ccfp baseline check --name gpt61 --community      # read only: also compare with the community data
+ccfp community compare                            # which groups exist
+ccfp community submit --name gpt61                # preview; nothing is sent
+ccfp community submit --name gpt61 --yes          # post it
+```
+
+| Result | Meaning |
+|--------|---------|
+| the official side dropped too | several accounts on the official API went down together from some day on: more likely the provider changed |
+| more likely your line | the official submissions are unchanged and yours are clearly lower |
+| consistent | your results agree with the official submissions |
+| not enough data / no such group | fewer than 5 accounts or 10 rounds for these parameters, so no claim. Expect this for most groups at first |
+| inconsistent | the official submissions disagree with each other, so no claim |
+
+- **What becomes public**: a submission is a public comment from **your own GitHub account** in the [submissions thread](https://github.com/HoneyMeta/ccfingerprint/discussions/5). It holds the test parameters, pass / fail and token counts per task, and the kind of route (one word, official or other). It **never** contains an API key, base URL, host, relay name or alias, task or answer.
+- **How to submit**: `--yes` posts through the [`gh`](https://cli.github.com/) you are already logged in to; ccfp never touches GitHub credentials. Without `gh`, paste the preview as it is.
+- **Rules**: one entry per account, parameter group and day; accounts older than 30 days; posted within 48 hours of the run; one account supplies at most a third of a group, and clear outliers are dropped. Delete your comment to withdraw. Full rules: [how it works](https://github.com/HoneyMeta/ccfingerprint/discussions/4).
+- **Aggregation**: every 3 hours GitHub Actions turns the thread into [`community.json`](https://github.com/HoneyMeta/ccfingerprint/blob/community-data/community.json). The script is `.github/scripts/community-aggregate.mjs`; anyone can run it again.
+- **What it cannot prove**: the numbers are self-reported and cannot be verified. They are statistical evidence, not a finding against any provider.
+
 ## 📈 Monitor several relays (`ccfp run` / `ccfp watch`)
 
 Put the endpoints in a JSON file, for example `ccfp.config.json`:
@@ -257,6 +323,7 @@ ccfp history ccfp-runs/history.jsonl --html history.html
 
 - Top-level keys apply to every endpoint; an endpoint can override any of them. Keys are the `ccfp probe` options in snake_case or camelCase: `base_url`, `model`, `api`, `api_key_env`, `quick`, `runs`, `canary`, `concurrency`, `timeout`, `max_tokens`, `temperature`, `lang`, `baseline`.
 - `"iq": true` (or `{"level": "standard", "context": 32000, "long_output": true, "reasoning_effort": "high"}`) also runs `ccfp iq` on each endpoint (quick by default). Every endpoint in a run gets the same tasks and is compared with its `baseline` endpoint; outputs `<name>.iq.json/.md/.html`, history in `iq-history.jsonl`, and a downgrade table in the summary.
+- `"anchor": "gpt61"` compares the endpoint with an anchor recorded by `ccfp baseline pin` (directory: `baseline_dir`, default `ccfp-baselines`); the result goes to `<name>.anchor.md/.html` and the summary, and crossing a line counts as a change.
 - `baseline` is either the name of another endpoint in the same file (it is probed first) or the path of a saved report. Prompt tokens are only compared between endpoints on the same protocol (`relay-b` above is compared on capability and knowledge only).
 - Run settings: `out_dir` (default `ccfp-runs`), `history` (default `<out_dir>/history.jsonl`), `html` (default `true`), `fail_under`, `fail_on_drift`.
 - Output in `out_dir`: `<name>.json` (raw report), `<name>.md` / `<name>.html` (verdict), `summary.md` / `summary.html` (all endpoints side by side, plus what changed), `history.jsonl`.
@@ -300,6 +367,8 @@ Exit codes: `0` ok; `1` bad arguments or files; `2` confidence below `--fail-und
 | `ccfp history [file]` | Show the history and what changed between runs |
 | `ccfp iq --base-url <url> --model <id>` | Downgrade check (options: `ccfp iq --help` and above) |
 | `ccfp iq --sheet` / `--grade <reply>` | Downgrade check for chat apps: write a sheet / grade the reply |
+| `ccfp baseline pin` / `check` / `show` `--name <anchor>` | Record an anchor / compare with it and accumulate / show the anchor and its checks |
+| `ccfp community compare` / `submit` | Compare with the community baseline / preview and submit your result (sent only with `--yes`) |
 | `ccfp models [id]` | List the model identity table, or show how one model id resolves |
 
 <details>
@@ -359,7 +428,20 @@ Skill files set `disable-model-invocation: true`, so the probe only runs when yo
 
 ## 🆕 Changelog
 
-### v2.9
+### v2.10
+
+Both features were proposed by [@xiaoyumuxi](https://github.com/xiaoyumuxi) in [#3](https://github.com/HoneyMeta/ccfingerprint/issues/3).
+
+- **Long-term anchor** (`ccfp baseline pin / check / show`): record once, then compare with it for 13 requests at a time.
+  Results accumulate, so a downgrade by the provider itself and a slow decline both show up. Verdicts are normal, suspect
+  or confirmed, with a 95% interval. Also available as `"anchor"` on an endpoint of `ccfp run`.
+- **Community baseline** (`ccfp community compare / submit`, `check --community`): tells a change on the official side from
+  a problem with your line. Submitting is opt-in: preview first, sent only with `--yes`.
+- **Generator id**: `ccfp iq` reports carry a `generator` field that changes only when the tasks or the grading behave
+  differently; scores across different ids are no longer compared. Reports from 2.6.0–2.9.0 have no id and keep working.
+
+<details>
+<summary><b>v2.9: self-test record, cross-check text, scoring fix</b></summary>
 
 - **Self-test record:** every `ccfp verify` creates `ccfp-records/<time>-<model>.md` with the verdict, the score breakdown
   (start at 100, each deduction) and the whole process (every question, the model's own answer, the reference answer and
@@ -375,6 +457,8 @@ Skill files set `disable-model-invocation: true`, so the probe only runs when yo
   "Knows events later than its claimed cutoff" now looks at exact answers only.
 - `ccfp verify` follows the report's language when `--lang` is not given (English reports used to get Chinese messages).
   The dataset stays at 2.8.0, so baselines and history remain comparable.
+
+</details>
 
 <details>
 <summary><b>v2.8: GPT-6.3 Astra, <code>--api responses</code>, audio probe</b></summary>
