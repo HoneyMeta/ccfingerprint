@@ -7,6 +7,7 @@ import { findIdentity } from './verify.js';
 import { generatorId } from './iq.js';
 import { readHistory } from './history.js';
 import { LIMITS } from './stats.js';
+import { routeOf } from './route.js';
 import { RULES, buildSubmission, compareWithCommunity, groupKey, parseSubmission, validateCommunity } from './community.js';
 import { BASELINE_DIR, checksFile, currentAnchor, lastFile, lineFile, loadLine, roundOf, seriesOf, validName } from './baseline.js';
 
@@ -20,22 +21,8 @@ export const SUBMIT_FALLBACK = { number: 5, id: 'D_kwDORDv9YM4AsIwH', url: 'http
 
 // ---------- a report -> a submission ----------
 
-// Exact hosts of the vendors' own APIs. Everything else is "other": relays, and also Azure / Bedrock / Vertex,
-// which serve the same weights on another stack. Only the one word leaves the machine, never the host.
-const OFFICIAL_HOSTS = new Set([
-  'api.openai.com', 'api.anthropic.com', 'generativelanguage.googleapis.com', 'api.deepseek.com', 'api.x.ai',
-  'dashscope.aliyuncs.com', 'dashscope-intl.aliyuncs.com', 'api.moonshot.cn', 'api.moonshot.ai', 'open.bigmodel.cn',
-  'api.z.ai', 'api.minimax.io', 'api.minimaxi.com', 'api.mistral.ai'
-]);
-
-export function routeOf(endpoint) {
-  try {
-    const u = new URL(endpoint);
-    return u.protocol === 'https:' && !u.port && OFFICIAL_HOSTS.has(u.hostname) ? 'official' : 'other';
-  } catch {
-    return 'other';
-  }
-}
+// official | other: exact hosts of the vendors' own APIs (src/route.js). Only the one word leaves the machine.
+export { routeOf };
 
 // One name per model whatever alias was requested: the identity-table label, lower-cased. A model the table does
 // not know keeps its requested id on the official route only; a relay's own alias could identify the relay.

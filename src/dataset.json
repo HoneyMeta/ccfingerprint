@@ -1,5 +1,5 @@
 {
-  "version": "2.8.0",
+  "version": "2.11.0",
   "updated": "2026-12",
   "note": "Single source of truth for all fingerprint probes. The `check` fields and the `identities` table are answer keys used ONLY by `ccfp verify` for deterministic local scoring. They are never rendered into the prompt the model sees. To refresh the dataset, add dated `knowledge` probes and `identities` entries — no code change needed.",
 
@@ -214,6 +214,7 @@
     { "pattern": "gpt[\\s._-]*5[\\s._-]*6", "label": "GPT-5.6", "released": "2026-07" },
     { "pattern": "gpt[\\s._-]*5[\\s._-]*5", "label": "GPT-5.5", "released": "2026-04" },
     { "pattern": "gpt[\\s._-]*5(?![\\s._-]*\\d)", "label": "GPT-5", "released": "2025-08" },
+    { "pattern": "gemini[\\s._-]*helium", "label": "Gemini Helium", "released": "2026-12", "context": 1048576 },
     { "pattern": "gemini[\\s._-]*4[\\s._-]*carbon", "label": "Gemini 4 Carbon", "released": "2026-11" },
     { "pattern": "gemini[\\s._-]*4[\\s._-]*neon", "label": "Gemini 4 Neon", "released": "2026-11" },
     { "pattern": "gemini[\\s._-]*4[\\s._-]*hydrogen", "label": "Gemini 4 Hydrogen", "released": "2026-11" },
@@ -228,6 +229,7 @@
     { "pattern": "deepseek[\\s._-]*v?4[\\s._-]*1", "label": "DeepSeek V4.1", "released": "2026-09" },
     { "pattern": "deepseek[\\s._-]*flash", "label": "DeepSeek V4.1", "released": "2026-09" },
     { "pattern": "deepseek[\\s._-]*v?4", "label": "DeepSeek V4", "released": "2026-04" },
+    { "pattern": "qwen[\\s._-]*4[\\s._-]*35b", "label": "Qwen4-35B-A3B", "released": "2026-12" },
     { "pattern": "qwen[\\s._-]*4(?![\\d.]*[\\s_-]*b\\b)(?!\\d)", "label": "Qwen 4", "released": "2026-11" },
     { "pattern": "qwen[\\s._-]*3[\\s._-]*8", "label": "Qwen 3.8", "released": "2026-08" },
     { "pattern": "qwen[\\s._-]*3[\\s._-]*[6-9]", "label": "Qwen 3.6+", "released": "2026-04" },
@@ -240,7 +242,10 @@
     { "pattern": "minimax[\\s._-]*m4", "label": "MiniMax M4", "released": "2026-12" },
     { "pattern": "minimax[\\s._-]*m3[\\s._-]*1", "label": "MiniMax M3.1", "released": "2026-10" },
     { "pattern": "minimax[\\s._-]*m3(?![\\s._-]*\\d)", "label": "MiniMax M3", "released": "2026-06" },
-    { "pattern": "mistral[\\s._-]*large[\\s._-]*4", "label": "Mistral Large 4", "released": "2026-10" }
+    { "pattern": "mistral[\\s._-]*5[\\s._-]*flash", "label": "Mistral 5 Flash", "released": "2026-12" },
+    { "pattern": "mistral[\\s._-]*5[\\s._-]*nano", "label": "Mistral 5 Nano", "released": "2026-12" },
+    { "pattern": "mistral[\\s._-]*large[\\s._-]*4", "label": "Mistral Large 4", "released": "2026-10" },
+    { "pattern": "muse[\\s._-]*glimmer[\\s._-]*1[\\s._-]*5", "label": "Muse Glimmer 1.5", "released": "2026-12" }
   ],
 
   "capability": [

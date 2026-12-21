@@ -697,10 +697,10 @@ const median = (xs) => {
 // What the claimed model should manage. Light models (mini, nano, flash, haiku …) get no absolute
 // expectation: only a baseline or the endpoint's own history can show that they were downgraded.
 // `mini` must not match gemini or minimax
-const LIGHT = /((?<!ge)mini(?!max)|nano|lite|flash|haiku|hydrogen|small|tiny|instant|\b\d{1,2}b\b)/i;
+const LIGHT = /((?<!ge)mini(?!max)|nano|lite|flash|haiku|hydrogen|helium|small|tiny|instant|\b\d{1,2}b\b)/i;
 const FRONTIER = /(gpt-?[5-9]|\bo[134]\b|o[134]-|claude|opus|sonnet|fable|mythos|gemini-?(2\.5-pro|[3-9])|grok-?[4-9]|deepseek|qwen-?[3-9]|kimi-?k[2-9]|glm-?[4-9]|minimax-?m[3-9])/i;
-// Gemini 3 and later always think (the lite models default to minimal thinking).
-const REASONING = /(gpt-?[5-9](?!.*(chat|instant))|\bo[134]\b|o[134]-|thinking|reasoner|-r1\b|deepseek-r|gemini-?[3-9](?!.*lite))/i;
+// Gemini 3 and later (Helium included) always think (the lite models default to minimal thinking).
+const REASONING = /(gpt-?[5-9](?!.*(chat|instant))|\bo[134]\b|o[134]-|thinking|reasoner|-r1\b|deepseek-r|gemini-?([3-9]|helium)(?!.*lite))/i;
 
 export function modelClass(model) {
   const m = String(model || '');

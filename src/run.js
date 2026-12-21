@@ -4,7 +4,8 @@ import { loadDataset } from './init.js';
 import { runProbe, probeParams, printDrift, failedProbe, failedProbeMessage } from './probe.js';
 import { verifyReport, verdictJson, renderVerdict } from './verify.js';
 import { compareReports, renderCompare } from './compare.js';
-import { appendHistory, historyRecord } from './history.js';
+import { appendHistory, historyRecord, vendorChangeLines } from './history.js';
+import { historyChangeHint } from './vendor-changes.js';
 import { renderHtml } from './html.js';
 import { runIq, scoreIq, renderIq, iqJson, iqHistoryRecord, appendIqHistory, randomSeed, IQ_LEVELS, requestExtras } from './iq.js';
 import { BASELINE_DIR, badgeOf, LABEL as ANCHOR_LABEL, checkAndRecord, checkJson, currentAnchor, lineFile, loadLine, renderCheck, validName } from './baseline.js';
@@ -78,7 +79,7 @@ export function loadConfig(raw) {
   return { settings, endpoints };
 }
 
-export async function runOnce(raw, { configDir = '.', env = process.env, fetchImpl, log = () => {}, overrides = {} } = {}) {
+export async function runOnce(raw, { configDir = '.', env = process.env, fetchImpl, log = () => {}, overrides = {}, changes } = {}) {
   const loaded = loadConfig(raw);
   if (loaded.error) return { error: loaded.error };
   const settings = { ...loaded.settings, ...Object.fromEntries(Object.entries(overrides).filter(([, v]) => v !== undefined)) };
@@ -121,7 +122,8 @@ export async function runOnce(raw, { configDir = '.', env = process.env, fetchIm
     const v = verifyReport(report, dataset, { baseline });
     const base = path.join(outDir, slug(ep.name));
     fs.writeFileSync(`${base}.json`, JSON.stringify(report, null, 2), 'utf-8');
-    const { drift } = appendHistory(historyFile, historyRecord(report, v, { name: ep.name, reportPath: `${base}.json` }));
+    const record = historyRecord(report, v, { name: ep.name, reportPath: `${base}.json` });
+    const { drift, previous } = appendHistory(historyFile, record);
     v.drift = drift;
     const md = renderVerdict(v, dataset);
     fs.writeFileSync(`${base}.md`, md, 'utf-8');
@@ -183,12 +185,15 @@ export async function runOnce(raw, { configDir = '.', env = process.env, fetchIm
         if (settings.html) fs.writeFileSync(`${base}.anchor.html`, renderHtml(amd, { title: `ccfp baseline · ${ep.name}`, badge: badgeOf(res.verdict) }), 'utf-8');
         log(`  anchor ${ep.anchor}: ${res.verdict}`);
         entry.anchor = res;
+        entry.anchorName = ep.anchor;
         if (res.level) entry.drift = [...entry.drift, { kind: 'anchor', strong: res.level === 2, message: `锚点对比 ${ep.anchor}：${ANCHOR_LABEL[res.verdict]}，详见 ${slug(ep.name)}.anchor.md / anchor check, see ${slug(ep.name)}.anchor.md` }];
       } catch (e) {
         entry.anchorError = e.message;
         log(`  anchor skipped: ${e.message}`);
       }
     }
+    // the previous run plays the anchor; the anchor check above carries its own hint in <name>.anchor.md
+    entry.vendorChange = historyChangeHint(previous, record, entry.drift, changes);
     results.push(entry);
   }
 
@@ -226,7 +231,10 @@ export async function runOnce(raw, { configDir = '.', env = process.env, fetchIm
     const changed = ok.filter((r) => r.drift.length);
     if (changed.length) {
       summary += '\n## ⚠ 与上一次检测相比的变化 / Changed since the previous run\n';
-      for (const r of changed) for (const d of r.drift) summary += `- ${r.name}: ${d.strong ? '**[强 / strong]** ' : ''}${d.message}\n`;
+      for (const r of changed) {
+        for (const d of r.drift) summary += `- ${r.name}: ${d.strong ? '**[强 / strong]** ' : ''}${d.message}\n`;
+        if (r.vendorChange) summary += vendorChangeLines(r.vendorChange, `${r.name}: `).map((l) => `${l}\n`).join('');
+      }
     }
     const failed = results.filter((r) => r.error);
     if (failed.length) {
@@ -266,7 +274,7 @@ function resultJson(r) {
     at: r.at,
     out_dir: r.outDir,
     history: r.historyFile,
-    endpoints: r.results.map((x) => (x.error ? { name: x.name, error: x.error } : { name: x.name, file: x.file, ...verdictJson(x.verdict, r.dataset), ...(x.iq ? { iq: iqJson(x.iq) } : {}), ...(x.anchor ? { anchor: checkJson(x.anchor, {}) } : {}) }))
+    endpoints: r.results.map((x) => (x.error ? { name: x.name, error: x.error } : { name: x.name, file: x.file, ...verdictJson(x.verdict, r.dataset), ...(x.iq ? { iq: iqJson(x.iq) } : {}), ...(x.anchor ? { anchor: checkJson(x.anchor, { name: x.anchorName }) } : {}), vendor_change: x.vendorChange || null }))
   };
 }
 
@@ -313,7 +321,10 @@ export async function run(options, { watch = false } = {}) {
       console.error(r.error);
       process.exit(1);
     }
-    for (const x of r.results) if (x.drift?.length) printDrift(x.drift, lang, `${x.name}: `);
+    for (const x of r.results) {
+      if (x.drift?.length) printDrift(x.drift, lang, `${x.name}: `);
+      if (x.vendorChange) for (const l of x.vendorChange.message.split('\n')) console.error(`  ${en ? '[vendor version change]' : '[厂商换版本]'} ${l}`);
+    }
     if (options.json) console.log(JSON.stringify(resultJson(r), null, 2));
     else if (r.summary) console.log('\n' + r.summary);
     console.error(en ? `Reports, summary and history are in ${r.outDir}` : `报告、汇总和历史记录在 ${r.outDir}`);

@@ -117,6 +117,48 @@ describe('identities', () => {
     assert.strictEqual(findIdentity('qwen3-4b', dataset), null);
     assert.strictEqual(findIdentity('qwen-4b-instruct', dataset), null);
   });
+  it('knows the late-December 2026 additions, and the older names keep their labels', () => {
+    const expect = {
+      'gemini-helium': 'Gemini Helium', 'google/gemini-helium-preview': 'Gemini Helium', 'models/gemini-helium': 'Gemini Helium',
+      'qwen4-35b-a3b': 'Qwen4-35B-A3B', 'Qwen/Qwen4-35B-A3B-Instruct': 'Qwen4-35B-A3B', 'qwen-4-35b-a3b': 'Qwen4-35B-A3B',
+      'mistral-5-flash': 'Mistral 5 Flash', 'mistralai/mistral-5-flash-preview': 'Mistral 5 Flash', 'mistral-5-nano': 'Mistral 5 Nano',
+      'meta/muse-glimmer-1.5': 'Muse Glimmer 1.5', 'muse-glimmer-1-5': 'Muse Glimmer 1.5',
+      // not captured by the new entries
+      'qwen4-max': 'Qwen 4', 'qwen4-plus': 'Qwen 4', 'Qwen/Qwen4-Max-Instruct': 'Qwen 4', 'mistral-large-4': 'Mistral Large 4',
+      'gemini-4-hydrogen': 'Gemini 4 Hydrogen', 'gemini-4-argon': 'Gemini 4 Argon', 'gemini-3.8-flash': 'Gemini 3.8',
+      'deepseek-flash': 'DeepSeek V4.1', 'deepseek-v4.1-flash': 'DeepSeek V4.1', 'MiniMax-M3.1-Flash': 'MiniMax M3.1'
+    };
+    for (const [id, label] of Object.entries(expect)) assert.strictEqual(findIdentity(id, dataset)?.label, label, id);
+    assert.strictEqual(findIdentity('qwen-4b-instruct', dataset), null);
+    assert.strictEqual(findIdentity('muse-glimmer-1', dataset), null);
+  });
+  it('every identity entry is the first match of at least one id', () => {
+    const samples = [
+      ['claude-fable-5-2', 'Claude Fable 5.2'], ['claude-mythos-5-2', 'Claude Mythos 5.2'], ['claude-mythos-5-1', 'Claude Mythos 5.1'],
+      ['claude-mythos-5', 'Claude Mythos 5'], ['claude-opus-5-5', 'Claude Opus 5.5'], ['claude-sonnet-5-5', 'Claude Sonnet 5.5'],
+      ['claude-haiku-5-5', 'Claude Haiku 5.5'], ['claude-fable-5-1', 'Claude Fable 5.1'], ['claude-opus-5', 'Claude Opus 5'],
+      ['claude-sonnet-5', 'Claude Sonnet 5'], ['claude-fable-5', 'Claude Fable 5'], ['claude-opus-4-8', 'Claude Opus 4.8'],
+      ['claude-opus-4-7', 'Claude Opus 4.7'], ['claude-sonnet-4-6', 'Claude 4.6'], ['gpt-6.3-astra', 'GPT-6.3'], ['gpt-6.2-sol', 'GPT-6.2'],
+      ['gpt-6.1-sol', 'GPT-6.1'], ['gpt-6-astra', 'GPT-6'], ['gpt-5.6', 'GPT-5.6'], ['gpt-5.5', 'GPT-5.5'], ['gpt-5', 'GPT-5'],
+      ['gemini-helium', 'Gemini Helium'], ['gemini-4-carbon', 'Gemini 4 Carbon'], ['gemini-4-neon', 'Gemini 4 Neon'],
+      ['gemini-4-hydrogen', 'Gemini 4 Hydrogen'], ['gemini-4-argon', 'Gemini 4 Argon'], ['gemini-4-pro', 'Gemini 4'],
+      ['gemini-3.8-flash', 'Gemini 3.8'], ['gemini-3.7-pro', 'Gemini 3.7'], ['gemini-3.5-flash', 'Gemini 3.5+'], ['gemini-3-pro', 'Gemini 3'],
+      ['grok-4.7', 'Grok 4.7'], ['grok-4.5', 'Grok 4.5+'], ['deepseek-v4.1', 'DeepSeek V4.1'], ['deepseek-flash', 'DeepSeek V4.1'],
+      ['deepseek-v4', 'DeepSeek V4'], ['qwen4-35b-a3b', 'Qwen4-35B-A3B'], ['qwen4-max', 'Qwen 4'], ['qwen3.8-max', 'Qwen 3.8'],
+      ['qwen3.6-plus', 'Qwen 3.6+'], ['kimi-k3.1-pro', 'Kimi K3.1'], ['kimi-k3', 'Kimi K3'], ['glm-5.4', 'GLM-5.4'], ['glm-5.3', 'GLM-5.3'],
+      ['glm-5.2', 'GLM-5.2'], ['glm-5', 'GLM-5'], ['MiniMax-M4', 'MiniMax M4'], ['MiniMax-M3.1', 'MiniMax M3.1'], ['MiniMax-M3', 'MiniMax M3'],
+      ['mistral-5-flash', 'Mistral 5 Flash'], ['mistral-5-nano', 'Mistral 5 Nano'], ['mistral-large-4', 'Mistral Large 4'],
+      ['muse-glimmer-1.5', 'Muse Glimmer 1.5']
+    ];
+    const hit = new Set();
+    for (const [id, label] of samples) {
+      const it = findIdentity(id, dataset);
+      assert.strictEqual(it?.label, label, id);
+      hit.add(dataset.identities.indexOf(it));
+    }
+    // a new entry needs a sample here; an entry no sample reaches is shadowed by an earlier, broader pattern
+    assert.deepStrictEqual(dataset.identities.filter((_, i) => !hit.has(i)).map((it) => it.pattern), []);
+  });
   it('treats an official route as the same model, nothing else', () => {
     assert.ok(sameModel('gemini-4-argon', 'gemini-4-carbon', dataset));
     assert.ok(sameModel('gemini-3.7-pro', 'gemini-3.8-pro', dataset));

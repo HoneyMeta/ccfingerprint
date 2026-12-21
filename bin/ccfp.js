@@ -207,6 +207,7 @@ anchorDir(community
 program
   .command('models [id]')
   .description('List the model identity table, or show how a model id resolves / 查看模型身份表，或某个模型 ID 的识别结果')
+  .option('--changes', 'List the official version-change log (with an id: only that model\'s changes) / 列出官方版本变更记录', false)
   .option('--lang <language>', 'Language (zh, en)', 'zh')
   .option('--json', 'Print JSON instead of Markdown', false)
   .action((id, options) => {

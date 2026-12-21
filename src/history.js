@@ -1,5 +1,6 @@
 import fs from 'fs';
 import path from 'path';
+import { historyChangeHint, loadVendorChanges } from './vendor-changes.js';
 
 // Run history: one JSON line per probed endpoint, so scheduled runs (cron, `ccfp watch`) can spot an
 // endpoint that quietly changes what it serves. Only compact, key-free facts are stored.
@@ -107,8 +108,9 @@ export function appendHistory(file, record) {
   return { previous: prev, drift: detectDrift(prev, record) };
 }
 
-// Group by endpoint, oldest first, with the drift of each run against the one before it.
-export function analyzeHistory(records) {
+// Group by endpoint, oldest first, with the drift of each run against the one before it. A run flagged as changed
+// gets `vendor_change` when the official version-change log has a change of its model since the previous run.
+export function analyzeHistory(records, { changes = loadVendorChanges() } = {}) {
   const groups = new Map();
   for (const r of records.filter((x) => x.kind !== 'iq')) { // `ccfp iq` records have their own shape
     const k = recordKey(r);
@@ -116,10 +118,17 @@ export function analyzeHistory(records) {
   }
   return [...groups.entries()].map(([key, list]) => {
     const sorted = [...list].sort((x, y) => String(x.at).localeCompare(String(y.at)));
-    const runs = sorted.map((r, i) => ({ ...r, drift: i ? detectDrift(sorted[i - 1], r) : [] }));
+    const runs = sorted.map((r, i) => {
+      const drift = i ? detectDrift(sorted[i - 1], r) : [];
+      const hint = i ? historyChangeHint(sorted[i - 1], r, drift, changes) : null;
+      return { ...r, drift, ...(hint ? { vendor_change: hint } : {}) };
+    });
     return { key, runs, drifted: runs.some((r) => r.drift.length) };
   });
 }
+
+// "- <time> [厂商换版本 / vendor version change] …" lines for a hint from historyChangeHint
+export const vendorChangeLines = (hint, prefix = '') => hint.message.split('\n').map((l) => `- ${prefix}[厂商换版本 / vendor version change] ${l}`);
 
 const pct = (x) => (x == null ? '-' : `${Math.round(x * 100)}%`);
 
@@ -139,6 +148,7 @@ export function renderHistory(groups, { last = 20 } = {}) {
     const changes = g.runs.filter((r) => r.drift.length).slice(-5);
     for (const r of changes) {
       for (const d of r.drift) lines.push(`- ${String(r.at).slice(0, 16).replace('T', ' ')} ${d.strong ? '**[强 / strong]** ' : ''}${d.message}`);
+      if (r.vendor_change) lines.push(...vendorChangeLines(r.vendor_change, `${String(r.at).slice(0, 16).replace('T', ' ')} `));
     }
     if (changes.length) lines.push('');
   }

@@ -22,11 +22,13 @@ context behind an API relay: one command tells you.</p>
 </div>
 
 > [!TIP]
-> **New in v2.10: a fixed anchor and an opt-in community baseline.** When the provider itself gets worse, or loses a little
-> each week, comparing with the previous run shows nothing. `ccfp baseline pin` records one day's results as an anchor; every
-> later `ccfp baseline check` costs 13 requests, compares with it and accumulates. `--community` tells you whether other
-> people on the official API dropped as well, or only your line did. Nothing is uploaded unless you ask for it.
-> [Details →](#-long-term-anchor-ccfp-baseline)
+> **New in v2.11: official API vs relay, and a log of official version changes.** When a relay checked against an anchor
+> turns "suspect", `ccfp baseline check` looks at the same anchor's recent checks on the official API: official normal means
+> the change is only on this route; official changed too means `--repin` first; no official check yet gets the command to run
+> one. It reads the stored checks only and sends nothing. `ccfp models --changes` lists the version changes vendors state in
+> their own changelogs (e.g. `deepseek-flash` moved to V4.1-Flash-1214 on 2026-12-14), each with its source; when an anchor
+> predates such a change, the check says the anchor is stale. New identities: Gemini Helium, Qwen4-35B-A3B, Mistral 5 Flash /
+> Nano, Muse Glimmer 1.5. [Details →](#-long-term-anchor-ccfp-baseline)
 
 **Ever feel like your AI assistant suddenly got "dumber"? Suspect the model was secretly swapped and isn't actually what the provider claims?**
 
@@ -267,6 +269,20 @@ ccfp baseline show --name gpt61                                         # the an
 
   > These figures come from a simulation that assumes a frontier model with about 90% on the hard tasks. They have not been calibrated against real services over time. If a service wobbles a lot from day to day, false alarms become much more frequent (35% of 90-check series showed "suspect" in the worst simulation). After a "suspect", check a few more times first.
 - **The provider switched versions**: a new returned `model` value is reported. If it is real, run `ccfp baseline pin --name gpt61 --repin`: the parameters come from the old anchor, which is kept, and `show` lists how the anchors differ.
+- **Official API vs relay**: when a relay (any endpoint that is not the vendor's own API) is suspect or confirmed, the report looks at the same anchor's checks on the official API from the last 7 days (only those after a logged version change of the model, if there is one) and gives one of three conclusions:
+
+  | Latest official check | Conclusion |
+  |-----------------------|------------|
+  | normal | the change is only on this route |
+  | suspect or confirmed too | the official side changed as well: `--repin` on the official API first, then compare this route with the new anchor |
+  | none | a change on the official side cannot be told apart from a problem with this route; the command to run one is printed (e.g. `ccfp baseline check --name gpt61`) |
+
+  It reads the checks already stored in `ccfp-baselines/` and sends no request, so when you check relays against an anchor, check the official API every few days as well. In `--json`: `official_comparison`.
+- **Official version-change log**: `ccfp models --changes` lists the version changes vendors state in their own changelogs, each with its source link, under a "records up to" date. When the verdict is suspect / confirmed or the returned `model` has a new value, and the log has a change of this model dated after the anchor was pinned and on or before the day of the check, the report adds it, worded by route:
+  - anchor and check both on the official API: "The vendor switched versions on 12-14; this change very likely comes from the vendor. Consider `--repin`."
+  - any other route: "The anchor was recorded before the vendor's version change, so it is stale; this difference can't be attributed to the vendor or to the route. First `--repin` on the official API, then compare the relay to the new anchor."
+
+  If the official API was checked after the change and is still normal, only the comparison above is shown. The log ships with ccfp releases and always lags behind: no entry does not mean the vendor changed nothing, and ccfp never concludes "so it is the relay" from a missing entry. In `--json`: `vendor_change`.
 - **Every day, automatically**: add `"anchor": "gpt61"` to an endpoint in `ccfp.config.json` and use `ccfp watch --every 1d` or the system scheduler. For a single line, schedule `ccfp baseline check --name gpt61 --fail-on-drift`: exit code 2 when the drop is confirmed (`--fail-on-suspect` includes "suspect").
 - **Files**: anchors and checks live in `ccfp-baselines/` and can go into git. They contain the endpoint address, but no key, task or answer.
 - **Limits**: a check has only 8 hard tasks. A 10-point drop takes about a month to show as "suspect" and often never reaches "confirmed"; `--rounds 3` is faster. When the generator id changes (ccfp changed its tasks or grading), an old anchor is refused with a hint to pin again.
@@ -324,6 +340,7 @@ ccfp history ccfp-runs/history.jsonl --html history.html
 - Top-level keys apply to every endpoint; an endpoint can override any of them. Keys are the `ccfp probe` options in snake_case or camelCase: `base_url`, `model`, `api`, `api_key_env`, `quick`, `runs`, `canary`, `concurrency`, `timeout`, `max_tokens`, `temperature`, `lang`, `baseline`.
 - `"iq": true` (or `{"level": "standard", "context": 32000, "long_output": true, "reasoning_effort": "high"}`) also runs `ccfp iq` on each endpoint (quick by default). Every endpoint in a run gets the same tasks and is compared with its `baseline` endpoint; outputs `<name>.iq.json/.md/.html`, history in `iq-history.jsonl`, and a downgrade table in the summary.
 - `"anchor": "gpt61"` compares the endpoint with an anchor recorded by `ccfp baseline pin` (directory: `baseline_dir`, default `ccfp-baselines`); the result goes to `<name>.anchor.md/.html` and the summary, and crossing a line counts as a change.
+- When an endpoint changed since its previous run and the [official version-change log](#-long-term-anchor-ccfp-baseline) has a change of its model between the two runs, the summary, `ccfp history`, `ccfp probe --history` and `--json` (`vendor_change`) add the entry and its source. On the official API the change very likely comes from the vendor; on any other route the previous run predates the change, so the difference can't be attributed to the vendor or to the route: probe the official API first, then compare.
 - `baseline` is either the name of another endpoint in the same file (it is probed first) or the path of a saved report. Prompt tokens are only compared between endpoints on the same protocol (`relay-b` above is compared on capability and knowledge only).
 - Run settings: `out_dir` (default `ccfp-runs`), `history` (default `<out_dir>/history.jsonl`), `html` (default `true`), `fail_under`, `fail_on_drift`.
 - Output in `out_dir`: `<name>.json` (raw report), `<name>.md` / `<name>.html` (verdict), `summary.md` / `summary.html` (all endpoints side by side, plus what changed), `history.jsonl`.
@@ -370,6 +387,7 @@ Exit codes: `0` ok; `1` bad arguments or files; `2` confidence below `--fail-und
 | `ccfp baseline pin` / `check` / `show` `--name <anchor>` | Record an anchor / compare with it and accumulate / show the anchor and its checks |
 | `ccfp community compare` / `submit` | Compare with the community baseline / preview and submit your result (sent only with `--yes`) |
 | `ccfp models [id]` | List the model identity table, or show how one model id resolves |
+| `ccfp models --changes [id]` | The official version-change log ("records up to" date, a source for each entry) |
 
 <details>
 <summary><b>All options</b></summary>
@@ -402,6 +420,7 @@ Exit codes: `0` ok; `1` bad arguments or files; `2` confidence below `--fail-und
 | `--out-dir <dir>` | run, watch | Where reports go | ccfp-runs |
 | `--every <interval>` / `--times <n>` | watch | Interval between rounds / stop after n rounds | - / until stopped |
 | `--last <n>` | history | Rows per endpoint | 20 |
+| `--changes` | models | List the official version-change log; with an id, only that model's entries | off |
 
 </details>
 
@@ -428,7 +447,27 @@ Skill files set `disable-model-invocation: true`, so the probe only runs when yo
 
 ## 🆕 Changelog
 
-### v2.10
+### v2.11
+
+- **Official API vs relay** (`ccfp baseline check`): when a relay is suspect or confirmed, the same anchor's recent checks on
+  the official API decide one of three conclusions: the change is only on this route; the official side changed as well,
+  `--repin` first; no official check yet (with the command). Reads the stored checks only, sends nothing. This answers the
+  question of [#3](https://github.com/HoneyMeta/ccfingerprint/issues/3), official side or my line, more directly than the community data.
+- **Official version-change log** (`ccfp models --changes`): version changes vendors state in their changelogs, with sources
+  and a "records up to" date. Two entries so far: on 2026-12-14 DeepSeek's `deepseek-flash` moved to DeepSeek-V4.1-Flash-1214
+  (was 1017); on 2026-12-15 Google routed `gemini-4-argon` to `gemini-4-carbon`. When the anchor or the previous run predates
+  a change, `baseline check` and `ccfp run` / `watch` / `history` add a hint worded by route. No entry does not mean no change.
+- **Identity table**: Gemini Helium (`gemini-helium`, 2026-12-18, succeeds Gemini 4 Hydrogen; Google does not say hydrogen is
+  routed to it, so the log has no entry), Qwen4-35B-A3B (2026-12-03), Mistral 5 Flash / Nano (2026-12-17, preview), Muse
+  Glimmer 1.5 (2026-12-18, open weights). `deepseek-flash` keeps the V4.1 release month (2026-09): no knowledge cutoff is
+  published for the 1214 checkpoint, so `verify` does not expect it to know later events. `ccfp iq` treats Gemini Helium
+  as a light reasoning model.
+- A new returned `model` value no longer says "the provider may have switched versions" when the anchor itself is on a relay.
+- Dataset 2.11.0, no new probes; anchors keep working. `--baseline` reports and probe-history canary comparisons from the old
+  dataset resume after one run with the new version; `/fingerprint` users can run `ccfp init` again to drop the dataset-version warning.
+
+<details>
+<summary><b>v2.10: long-term anchor, community baseline, generator id</b></summary>
 
 Both features were proposed by [@xiaoyumuxi](https://github.com/xiaoyumuxi) in [#3](https://github.com/HoneyMeta/ccfingerprint/issues/3).
 
@@ -439,6 +478,8 @@ Both features were proposed by [@xiaoyumuxi](https://github.com/xiaoyumuxi) in [
   a problem with your line. Submitting is opt-in: preview first, sent only with `--yes`.
 - **Generator id**: `ccfp iq` reports carry a `generator` field that changes only when the tasks or the grading behave
   differently; scores across different ids are no longer compared. Reports from 2.6.0–2.9.0 have no id and keep working.
+
+</details>
 
 <details>
 <summary><b>v2.9: self-test record, cross-check text, scoring fix</b></summary>
@@ -564,6 +605,7 @@ Everything lives in `src/dataset.json`:
 - `knowledge` — dated probes (`date` + `check`); use `{"month": "YYYY-MM"}` for "when was X released" questions.
 - `identities` — model-ID patterns with their release month and, when published, the official knowledge cutoff. Leave `cutoff` out when the vendor has not published one; the check then counts back from the release month. `routes_to` lists models the vendor officially serves under that id. The first matching pattern wins, so put specific ids above their family's generic entry; `ccfp models <id>` shows the match.
 - `"quick": true` on a probe puts it in the quick probe set.
+- `src/vendor-changes.json` — the official version-change log. Only changes a vendor states in its own changelog: date, vendor, the affected ids (`models`), from, to, a note and the source link; `records_up_to` is the day it was last checked. Used for hints only, never for scoring.
 
 As model cutoffs advance, add new anchors and identities — no code changes needed. Answer keys are used only by `ccfp verify` and never rendered into the prompt the model sees.
 

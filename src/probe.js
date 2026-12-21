@@ -2,6 +2,7 @@ import fs from 'fs';
 import { loadDataset, probeSet } from './init.js';
 import { verifyReport, emitVerdict, readJsonFile } from './verify.js';
 import { appendHistory, historyRecord } from './history.js';
+import { historyChangeHint } from './vendor-changes.js';
 import { AUDIO_PROMPT, audioPart, beepClip, buildAudioTasks, answerNumber, wav } from './audio.js';
 
 // `ccfp probe`: send every probe straight to an OpenAI-compatible, Anthropic or Gemini endpoint (one fresh
@@ -421,9 +422,12 @@ export async function probe(options) {
   const dataset = loadDataset();
   const v = verifyReport(report, dataset, { baseline });
   if (options.history) {
-    const { drift } = appendHistory(options.history, historyRecord(report, v, { reportPath }));
+    const record = historyRecord(report, v, { reportPath });
+    const { drift, previous } = appendHistory(options.history, record);
     v.drift = drift;
     printDrift(drift, lang);
+    const hint = historyChangeHint(previous, record, drift);
+    if (hint) for (const l of hint.message.split('\n')) console.error(`  ${en ? '[vendor version change]' : '[厂商换版本]'} ${l}`);
   }
   emitVerdict(v, dataset, { ...options, lang, report });
   if (options.failOnDrift && v.drift?.length) process.exitCode = 2;

@@ -6,6 +6,8 @@ import { runIq, iqParams, generatorId, randomSeed, scoreIq, IQ_LEVELS } from './
 import { readHistory } from './history.js';
 import { renderHtml } from './html.js';
 import { scan, pool, comparePooled, verdictOf, pnorm, median, isHard, LIMITS } from './stats.js';
+import { routeOf } from './route.js';
+import { anchorChangeHint, changesFor, dayOf, loadVendorChanges } from './vendor-changes.js';
 
 // `ccfp baseline`: pin one day's results of an endpoint as a fixed anchor and compare every later check with it.
 // `ccfp iq --baseline` cannot see the official side changing for everybody (a fresh baseline is already the
@@ -198,7 +200,8 @@ const seriesKey = (r) => `${r.endpoint} | ${r.model}`;
 export const seriesOf = (history, record) => history.filter((h) => h.kind === 'iq-check' && h.usable && h.anchor === record.anchor && seriesKey(h) === seriesKey(record));
 
 // subject: { baseUrl, apiKey, model, fetchImpl, retries, concurrency, timeoutMs }; everything else comes from the anchor.
-export async function checkAnchor({ line, subject, history = [], rounds = 1, seeds, limits = LIMITS, onProgress }, deps = DEPS) {
+// changes: the official version-change log (vendor-changes.js), for the hints only.
+export async function checkAnchor({ line, subject, history = [], rounds = 1, seeds, limits = LIMITS, onProgress, changes = loadVendorChanges() }, deps = DEPS) {
   const anchor = currentAnchor(line);
   const p = anchor.params;
   const generator = deps.generatorId(p.level);
@@ -242,7 +245,54 @@ export async function checkAnchor({ line, subject, history = [], rounds = 1, see
     signals: result.signals.map((x) => x.kind),
     hard: countOf(record.rounds).hard
   });
+  // read from the stored records and the shipped table only: no request is made for these
+  result.comparison = officialComparison({ anchor, record, history, level: result.level }, changes);
+  result.vendorChange = anchorChangeHint({ anchor, record, level: result.level, signals: result.signals, comparison: result.comparison }, changes);
   return result;
+}
+
+// ---------- the official API vs this route, from the stored checks ----------
+
+export const OFFICIAL_WINDOW_DAYS = 7;
+const DAY_MS = 86400000;
+
+// A relay (any non-official route) is suspect or confirmed: what did the same anchor's recent checks on the vendor's own
+// API say? Under one anchor the official API and a relay are two series (seriesOf), so the latest official check's
+// verdict is the official side measured against the same anchor. Only checks of the last 7 days count, and none from
+// before a logged version change of the model (they describe the old version).
+export function officialComparison({ anchor, record, history = [], level }, table = loadVendorChanges()) {
+  if (!(level >= 1) || routeOf(record.endpoint) === 'official') return null;
+  const checkDay = dayOf(record.at);
+  const change = changesFor([...new Set([record.model, anchor.params.model].filter(Boolean))], table).find((e) => checkDay && e.date <= checkDay);
+  const windowStart = dayOf(Date.parse(record.at) - OFFICIAL_WINDOW_DAYS * DAY_MS);
+  const since = change && change.date > windowStart ? change.date : windowStart;
+  const end = Date.parse(record.at);
+  const official = history
+    .filter((h) => h.kind === 'iq-check' && h.usable && h.anchor === anchor.id && routeOf(h.endpoint) === 'official' && dayOf(h.at) >= since && Date.parse(h.at) <= end)
+    .sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
+  const latest = official[official.length - 1] || null;
+  const outcome = !latest ? 'no-official-check' : latest.verdict === 'suspect' || latest.verdict === 'confirmed' ? 'official-changed' : 'only-this-route';
+  return {
+    outcome,
+    since,
+    since_change: since === change?.date ? change.date : null,
+    official_checks: official.length,
+    latest: latest && { at: latest.at, endpoint: latest.endpoint, model: latest.model, verdict: latest.verdict },
+    anchor_route: routeOf(anchor.endpoint)
+  };
+}
+
+export function comparisonText(c, name = '<name>') {
+  const at = c.latest ? when(c.latest.at) : '';
+  if (c.outcome === 'only-this-route') {
+    return `同一锚点最近一次走官方接口的检查（${at}）正常：变化只出现在这条线路上。/ The latest check of the same anchor on the official API (${at}) is normal: the change is only on this route.`;
+  }
+  if (c.outcome === 'official-changed') {
+    return `同一锚点最近一次走官方接口的检查（${at}）也是“${LABEL[c.latest.verdict].split(' / ')[0]}”：官方那边也变了，先在官方接口上 --repin，再拿这条线路和新锚点比。/ The latest check of the same anchor on the official API (${at}) is ${c.latest.verdict} too: the official side changed as well. \`--repin\` on the official API first, then compare this route with the new anchor.`;
+  }
+  const cmd = `ccfp baseline check --name ${name}${c.anchor_route === 'official' ? '' : ' --base-url <官方 base URL / official base URL>'}`;
+  const span = c.since_change ? [`厂商 ${c.since_change} 换版本以来`, `since the vendor's version change on ${c.since_change}`] : [`最近 ${OFFICIAL_WINDOW_DAYS} 天`, `in the last ${OFFICIAL_WINDOW_DAYS} days`];
+  return `${span[0]}没有用官方接口检查过这个锚点，分不清是官方变了还是这条线路的问题。先在官方接口上查一次：\`${cmd}\` / No check of this anchor on the official API ${span[1]}, so a change on the official side cannot be told apart from a problem with this route. Check the official API first: \`${cmd}\``;
 }
 
 // What the statistics do not cover: the model field, the long-context request, token counts that disappear.
@@ -252,7 +302,8 @@ function signalsOf(anchor, record, earlier) {
   const known = new Set([...anchor.returned_models, ...earlier.flatMap((h) => h.returned_models || [])]);
   const fresh = record.returned_models.filter((m) => !known.has(m));
   if (known.size && fresh.length) { // reported once: from the next check on the value is known
-    const own = record.endpoint === anchor.endpoint;
+    // "the provider switched versions" only where the anchor itself is the vendor's API: a relay's anchor says nothing about the vendor
+    const own = record.endpoint === anchor.endpoint && routeOf(anchor.endpoint) === 'official';
     const was = anchor.returned_models.join(', ') || '-';
     add('model-field', 1,
       `接口返回的 model 字段出现了新值 ${fresh.join(', ')}（锚点：${was}）${own ? '：官方可能换了版本，确认后可用 --repin 重新录制锚点（旧锚点会保留）' : ''}`,
@@ -337,6 +388,11 @@ export function renderCheck(res, { name, limits = LIMITS, community = null } = {
     if (anchorDayPattern(res)) L.push('所有检查都和锚点不同，而检查之间没有变化。如果查的是锚点自己的接口，可能是录制那天的状态和平时不一样，可以 --repin 后继续观察；如果查的是另一条线路，说明它一直低于锚点。/ Every check differs from the anchor while the checks agree with each other: on the anchor\'s own endpoint the pinning day may have been unusual (consider --repin); on another endpoint, it has been below the anchor all along.', '');
     if (res.verdict === 'suspect' && res.reasons.length) L.push(`可疑：还不能下结论，可以多跑几轮确认 / not conclusive yet, run more rounds: \`ccfp baseline check --name ${name} --rounds 5\``, '');
   }
+  if (res.comparison) L.push('## 官方接口对照 / Official API vs this route', comparisonText(res.comparison, name), '');
+  if (res.vendorChange) {
+    const lines = res.vendorChange.message.split('\n'); // one line per logged change, then the advice
+    L.push('## 官方版本变更 / Vendor version change', ...lines.slice(0, -1).map((l) => `- ${l}`), '', lines[lines.length - 1], '');
+  }
   L.push('## 最近 k 次检查 对比 此前全部数据 / The last k checks vs everything before them');
   L.push('| k | 难题 最近 / hard, recent | 难题 此前 / hard, before | 差（95% 区间）/ diff (95% CI) | p 正确率 / accuracy | token 比 / ratio | p token |');
   L.push('|---|---|---|---|---|---|---|');
@@ -372,6 +428,8 @@ export function checkJson(res, { name, community = null } = {}) {
       k: r.k, hard_recent: recent(r), hard_before: before(r), diff: r.acc.ci?.diff ?? null, ci: r.acc.ci ? [r.acc.ci.lo, r.acc.ci.hi] : null,
       p_accuracy: r.acc.p, token_metric: r.tok.metric === 'rt' ? 'reasoning' : 'completion', token_ratio: r.tok.ratio, p_tokens: r.tok.p
     })),
+    official_comparison: res.comparison ? { ...res.comparison, message: comparisonText(res.comparison, name) } : null,
+    vendor_change: res.vendorChange || null,
     community
   };
 }

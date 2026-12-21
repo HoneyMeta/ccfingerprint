@@ -21,7 +21,7 @@
 </div>
 
 > [!TIP]
-> **v2.10 长期锚点 + 社区共享基准：** 如果官方自己悄悄降智，或者每次只掉一点，只和“上一次”比是看不出来的。现在可以用 `ccfp baseline pin` 把某一天的结果录成锚点，以后每次 `ccfp baseline check` 只花 13 个请求，都和它比，还会把历次结果累积起来判断。加 `--community` 可以看看别人走官方接口是不是也掉了：是官方变了，还是只有你这条线路有问题。提交数据完全自愿，默认什么都不上传。[看详情 →](#-长期锚点对比ccfp-baseline)
+> **v2.11 官方和中转对照 + 官方版本变更记录：** 拿中转和锚点比，查出“可疑”时，`ccfp baseline check` 会看同一个锚点最近在官方接口上的检查：官方正常，变化就只在这条线路上；官方也变了，先 `--repin`；还没查过官方，会给出要运行的命令。只读本地已有的记录，不发请求。新增 `ccfp models --changes`，列出厂商在自己的更新日志里写明的换版本（比如 2026-12-14 `deepseek-flash` 换成了 V4.1-Flash-1214），每条附来源；锚点录在换版本之前，检查时会提示锚点已经过时。身份表加入 Gemini Helium、Qwen4-35B-A3B、Mistral 5 Flash / Nano、Muse Glimmer 1.5。[看详情 →](#-长期锚点对比ccfp-baseline)
 
 **你是不是经常感觉 AI 模型"降智"了？怀疑实际使用的模型被偷偷替换，并非服务商所宣称的那个？**
 
@@ -254,6 +254,20 @@ ccfp baseline show --name gpt61                                         # 看锚
 
   > 这些数字来自模拟，假设前沿模型难题正确率约 90%；还没有用真实接口长期校准过。如果接口每天的波动很大，误报会明显变多（最坏的模拟里，90 次检查有 35% 出现过“可疑”）。看到“可疑”请先多查几次。
 - **官方换版本了**：返回的 `model` 变了会提示。确认后运行 `ccfp baseline pin --name gpt61 --repin` 重新录制，参数沿用旧锚点；旧锚点会保留，`show` 会列出新旧锚点的差别。
+- **官方和中转对照**：中转（不是厂商自己的接口都算）查出“可疑”或“确认”时，报告会看同一个锚点最近 7 天走官方接口的检查（记录里有这个模型换版本的，只看换版本以后的），给出三种结论之一：
+
+  | 官方接口最近一次检查 | 结论 |
+  |----------------------|------|
+  | 正常 | 变化只出现在这条线路上 |
+  | 也是可疑或确认 | 官方那边也变了，先在官方接口上 `--repin`，再拿这条线路和新锚点比 |
+  | 没有 | 分不清是官方变了还是线路的问题，附上要运行的命令（如 `ccfp baseline check --name gpt61`） |
+
+  只读 `ccfp-baselines/` 里已有的检查记录，不发任何请求。所以拿中转比锚点时，最好隔几天也用官方接口查一次。`--json` 里是 `official_comparison`。
+- **官方版本变更记录**：`ccfp models --changes` 列出厂商在自己的更新日志里写明的换版本，每条附来源链接，表头写着记录截至哪天。检查结果是“可疑 / 确认”或返回的 `model` 出现新值，而记录里正好有这个模型在锚点录制之后、本次检查之前（含当天）的换版本，报告会附上这条记录，措辞按线路分两种：
+  - 锚点和本次检查都走官方接口：“厂商在 12-14 换了版本，这次变化很可能来自厂商。可以用 --repin 重新录制锚点（旧锚点会保留）。”
+  - 其它线路：“锚点是在厂商换版本之前录制的，已经过时；这次差异既不能归到厂商，也不能归到这条线路。先在官方接口上 --repin，再拿这条中转和新锚点比。”
+
+  官方接口检查过、换版本以后仍然正常时，就只给上面的对照结论，不再附这条记录。这张表随 ccfp 版本发布，总会滞后：表里没有记录，不代表厂商没换版本，ccfp 也不会因此说“是中转的问题”。`--json` 里是 `vendor_change`。
 - **每天自动查**：在 `ccfp.config.json` 的端点里加 `"anchor": "gpt61"`，配合 `ccfp watch --every 1d` 或系统定时任务。只查一条线路时，直接把 `ccfp baseline check --name gpt61 --fail-on-drift` 放进定时任务就行：确认下降时退出码为 2（`--fail-on-suspect` 连“可疑”也算）。
 - **文件**：锚点和检查记录在 `ccfp-baselines/`，可以放进 git；里面有接口地址，但没有 key、题目和回答。
 - **局限**：每次只有 8 道难题，掉 10 个百分点要一个月左右才会报“可疑”，而且经常到不了“确认”；想更快就加 `--rounds 3`。出题器编号变了（ccfp 改了题目或判分）时旧锚点不能再用，会直接拒绝并提示重录。
@@ -311,6 +325,7 @@ ccfp history ccfp-runs/history.jsonl --html history.html
 - 顶层的键对所有端点生效，单个端点可以覆盖。键名就是 `ccfp probe` 的选项（下划线或驼峰都行）：`base_url`、`model`、`api`、`api_key_env`、`quick`、`runs`、`canary`、`concurrency`、`timeout`、`max_tokens`、`temperature`、`lang`、`baseline`。
 - 加 `"iq": true`（或 `{"level": "standard", "context": 32000, "long_output": true, "reasoning_effort": "high"}`）会在每个端点上顺带跑 `ccfp iq`（默认 quick 档），同一轮所有端点用同一套题，并与 `baseline` 端点的结果对比；输出 `<name>.iq.json/.md/.html`，历史记在 `iq-history.jsonl`，汇总里多一张降智检测表。
 - 加 `"anchor": "gpt61"` 会把这个端点和 `ccfp baseline pin` 录好的锚点比一次（锚点目录用 `baseline_dir` 指定，默认 `ccfp-baselines`）；结果写进 `<name>.anchor.md/.html` 和汇总，越线时算一项变化。
+- 某个端点和上一次相比有变化，而[官方版本变更记录](#-长期锚点对比ccfp-baseline)里正好有这个模型在两次检测之间的换版本时，汇总、`ccfp history`、`ccfp probe --history` 和 `--json`（`vendor_change`）会附上这条记录和来源。走官方接口时说变化很可能来自厂商；走其它线路时说上一次检测在换版本之前，这次差异既不能归到厂商，也不能归到线路，先检测一次官方接口再比。
 - `baseline` 可以写同一文件里另一个端点的名字（它会先测），也可以写一个已保存报告的路径。输入 token 只在同协议的端点之间比较（上例的 `relay-b` 只比较能力和知识）。
 - 运行设置：`out_dir`（默认 `ccfp-runs`）、`history`（默认 `<out_dir>/history.jsonl`）、`html`（默认 `true`）、`fail_under`、`fail_on_drift`。
 - `out_dir` 里的输出：`<name>.json`（原始报告）、`<name>.md` / `<name>.html`（鉴定结论）、`summary.md` / `summary.html`（所有端点并排 + 变化）、`history.jsonl`。
@@ -357,6 +372,7 @@ ccfp probe --base-url "$RELAY_URL" --model claude-sonnet-5-5 --quick --json --fa
 | `ccfp baseline pin` / `check` / `show` `--name <锚点>` | 录制锚点 / 和锚点对比并累积 / 查看锚点与历次检查 |
 | `ccfp community compare` / `submit` | 和社区共享基准对照 / 预览并提交自己的结果（加 `--yes` 才发送） |
 | `ccfp models [id]` | 查看模型身份表，或某个模型 ID 被识别成什么 |
+| `ccfp models --changes [id]` | 官方版本变更记录（记录截至哪天、每条的来源） |
 
 <details>
 <summary><b>全部选项</b></summary>
@@ -389,6 +405,7 @@ ccfp probe --base-url "$RELAY_URL" --model claude-sonnet-5-5 --quick --json --fa
 | `--out-dir <dir>` | run, watch | 报告输出目录 | ccfp-runs |
 | `--every <间隔>` / `--times <n>` | watch | 每轮间隔 / 跑 n 轮后停止 | - / 一直运行 |
 | `--last <n>` | history | 每个端点显示的行数 | 20 |
+| `--changes` | models | 列出官方版本变更记录；给了 id 只列这个模型的 | 关 |
 
 </details>
 
@@ -415,7 +432,23 @@ Skill 文件设置了 `disable-model-invocation: true`，只有你主动调用�
 
 ## 🆕 更新日志
 
-### v2.10
+### v2.11
+
+- **官方和中转对照**（`ccfp baseline check`）：中转查出“可疑”或“确认”时，看同一个锚点最近在官方接口上的检查，给出三种结论之一：
+  变化只在这条线路上；官方也变了，先 `--repin`；还没查过官方（附命令）。只读已有记录，不发请求。
+  比社区数据更直接地回答了 [#3](https://github.com/HoneyMeta/ccfingerprint/issues/3) 的问题：是官方变了，还是线路有问题。
+- **官方版本变更记录**（`ccfp models --changes`）：厂商在更新日志里写明的换版本，附来源和“记录截至”日期。目前两条：
+  2026-12-14 DeepSeek 的 `deepseek-flash` 换成 DeepSeek-V4.1-Flash-1214（之前是 1017）；2026-12-15 Google 把 `gemini-4-argon` 路由到 `gemini-4-carbon`。
+  锚点或上一次检测在换版本之前时，`baseline check`、`ccfp run` / `watch` / `history` 会按线路给出提示。表里没有记录，不代表厂商没换。
+- **身份表**：Gemini Helium（`gemini-helium`，2026-12-18，接替 Gemini 4 Hydrogen；Google 没说 hydrogen 会路由过去，所以变更记录里没有它）、
+  Qwen4-35B-A3B（2026-12-03）、Mistral 5 Flash / Nano（2026-12-17，预览版）、Muse Glimmer 1.5（2026-12-18，开放权重）；
+  `deepseek-flash` 的发布月份仍按 V4.1 算（2026-09）：厂商没公布 1214 的知识截止，`verify` 不多要求它知道后来的事。`ccfp iq` 把 Gemini Helium 当作轻量的推理模型。
+- 锚点自己走中转时，返回的 `model` 变了不再说“官方可能换了版本”。
+- 数据集 2.11.0，没有新题，锚点照常可用。旧数据集生成的 `--baseline` 报告和 probe 历史里的 canary 比较，要等用新版本各跑一次后才恢复；
+  `/fingerprint` 用户重新运行 `ccfp init` 可以去掉数据集版本不一致的提示。
+
+<details>
+<summary><b>v2.10：长期锚点、社区共享基准、出题器编号</b></summary>
 
 两项功能都来自 [@xiaoyumuxi](https://github.com/xiaoyumuxi) 在 [#3](https://github.com/HoneyMeta/ccfingerprint/issues/3) 里的提议。
 
@@ -424,6 +457,8 @@ Skill 文件设置了 `disable-model-invocation: true`，只有你主动调用�
 - **社区共享基准**（`ccfp community compare / submit`、`check --community`）：分清是官方变了，还是你的线路有问题。提交完全自愿，先预览，加 `--yes` 才发。
 - **出题器编号**：`ccfp iq` 的报告多了 `generator` 字段。出题和判分的行为变了它才会变，编号不同的结果不再互相比较分数。
   2.6.0–2.9.0 的旧报告没有这个字段，照常可用。
+
+</details>
 
 <details>
 <summary><b>v2.9：自测记录、交叉判断文本、评分修正</b></summary>
@@ -534,6 +569,7 @@ Skill 文件设置了 `disable-model-invocation: true`，只有你主动调用�
 - `knowledge`：带日期的知识探针（`date` + `check`）；"X 是什么时候发布的"这类题用 `{"month": "YYYY-MM"}`。
 - `identities`：模型 ID 匹配规则，含发布月份，以及（若官方公布）知识截止月份。官方没公布截止日期的就不写 `cutoff`，按发布月份往前推算。`routes_to` 写厂商官方把这个 ID 路由到的模型。按顺序取第一条匹配的规则，所以具体型号要写在同系列的通用规则前面；用 `ccfp models <ID>` 检查匹配结果。
 - 探针上的 `"quick": true` 表示它属于快速探针集。
+- `src/vendor-changes.json`：官方版本变更记录。只收厂商在自己的更新日志里写明的变更，每条写日期、厂商、受影响的模型 ID（`models`）、原版本、新版本、说明和来源链接；`records_up_to` 写核对到哪一天。只用于提示，不参与评分。
 
 随着模型知识截止前移，增补锚点与身份条目即可，无需改动代码。答案键只被 `ccfp verify` 使用，永远不会出现在模型看到的提示词中。
 

@@ -179,6 +179,18 @@ describe('iq scoring', () => {
     assert.strictEqual(modelClass('o4-mini').frontier, false);
   });
 
+  it('classifies the late-December 2026 models: Gemini Helium is light and always thinks', () => {
+    for (const id of ['gemini-helium', 'google/gemini-helium-preview', 'models/gemini-helium']) assert.deepStrictEqual(modelClass(id), { frontier: false, reasoning: true }, id);
+    assert.strictEqual(modelClass('gemini-helium-lite').reasoning, false);
+    assert.deepStrictEqual(modelClass('qwen4-35b-a3b'), { frontier: false, reasoning: false });
+    assert.deepStrictEqual(modelClass('Qwen/Qwen4-35B-A3B-Instruct'), { frontier: false, reasoning: false });
+    for (const id of ['mistral-5-flash', 'mistral-5-nano', 'meta/muse-glimmer-1.5']) assert.strictEqual(modelClass(id).frontier, false, id);
+    // unchanged
+    assert.deepStrictEqual(modelClass('gemini-4-carbon'), { frontier: true, reasoning: true });
+    assert.deepStrictEqual(modelClass('gemini-4-hydrogen'), { frontier: false, reasoning: true });
+    assert.strictEqual(modelClass('qwen4-max').frontier, true);
+  });
+
   it('maps --reasoning-effort / --thinking-budget onto each protocol', () => {
     assert.deepStrictEqual(requestExtras('openai', { reasoningEffort: 'high' }), { reasoning_effort: 'high' });
     assert.deepStrictEqual(requestExtras('gemini', { reasoningEffort: 'high' }), { generationConfig: { thinkingConfig: { thinkingLevel: 'high' } } });
