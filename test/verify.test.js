@@ -148,7 +148,8 @@ describe('identities', () => {
       ['qwen3.6-plus', 'Qwen 3.6+'], ['kimi-k3.1-pro', 'Kimi K3.1'], ['kimi-k3', 'Kimi K3'], ['glm-5.4', 'GLM-5.4'], ['glm-5.3', 'GLM-5.3'],
       ['glm-5.2', 'GLM-5.2'], ['glm-5', 'GLM-5'], ['MiniMax-M4', 'MiniMax M4'], ['MiniMax-M3.1', 'MiniMax M3.1'], ['MiniMax-M3', 'MiniMax M3'],
       ['mistral-5-flash', 'Mistral 5 Flash'], ['mistral-5-nano', 'Mistral 5 Nano'], ['mistral-large-4', 'Mistral Large 4'],
-      ['muse-glimmer-1.5', 'Muse Glimmer 1.5']
+      ['muse-glimmer-1.5', 'Muse Glimmer 1.5'], ['claude-opus-5-6', 'Claude Opus 5.6'], ['claude-sonnet-5-6', 'Claude Sonnet 5.6'],
+      ['gpt-6.2-cyber', 'GPT-6.2 Cyber']
     ];
     const hit = new Set();
     for (const [id, label] of samples) {

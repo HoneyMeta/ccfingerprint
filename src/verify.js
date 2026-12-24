@@ -177,8 +177,10 @@ export function findIdentity(modelId, dataset) {
 
 // A model claiming identity X must know events that happened well before X's knowledge cutoff.
 // (Asking X about its own release is useless: models are trained before they are released.)
+// `horizon` in the identity table overrides the margin where the real model was measured to know less than that.
 export function knowledgeHorizon(identity) {
   if (!identity) return null;
+  if (identity.horizon) return monthValue(identity.horizon);
   return identity.cutoff
     ? monthValue(identity.cutoff) - SAFE_MARGIN_FROM_CUTOFF
     : monthValue(identity.released) - SAFE_MARGIN_FROM_RELEASE;
@@ -207,6 +209,58 @@ export function cutoffWindow(identity, knowledge) {
     nearKnown: near.filter((k) => k.known).length,
     after: knowledge.filter((k) => k.pass && monthValue(k.date) >= cutoff + 2).map((k) => k.id)
   };
+}
+
+// Neighbouring versions of one model line (Claude Opus 5.6 / 5.5): the must-know check cannot separate them, because
+// the older one knows nearly everything the newer one must know. The events between the older version's horizon and
+// the newer version's cutoff help, in one direction: the real 5.6 models always answered some of them (at least 3 of
+// the full set), so none at all is a soft sign of the older version. Several correct answers prove little (Sonnet 5.5
+// asked in English knows some too) unless an event is later than the older version's official cutoff.
+const VERSION_MIN_GAP = 3; // months between the two official cutoffs
+const VERSION_MIN_ANSWERS = 3;
+const modelLine = (label) => String(label || '').replace(/[\s-]*\d.*$/, '').toLowerCase();
+
+export function previousVersion(identity, dataset) {
+  if (!identity?.cutoff) return null;
+  const older = (dataset.identities || []).filter((it) => it.cutoff && it.label !== identity.label
+    && modelLine(it.label) === modelLine(identity.label) && monthValue(it.released) < monthValue(identity.released));
+  older.sort((a, b) => monthValue(b.released) - monthValue(a.released));
+  // only the direct predecessor: when its cutoff is too close, an even older version says nothing about the swap
+  const prev = older[0];
+  return prev && monthValue(identity.cutoff) - monthValue(prev.cutoff) >= VERSION_MIN_GAP ? prev : null;
+}
+
+export function separatingEvents(identity, previous, knowledge) {
+  const from = knowledgeHorizon(previous);
+  const to = monthValue(identity.cutoff);
+  return knowledge.filter((k) => monthValue(k.date) > from && monthValue(k.date) <= to);
+}
+
+export function versionCheck(identity, knowledge, dataset) {
+  const previous = previousVersion(identity, dataset);
+  if (!previous) return null;
+  const asked = separatingEvents(identity, previous, knowledge).filter((k) => k.answered);
+  if (asked.length < VERSION_MIN_ANSWERS) return null;
+  const known = asked.filter((k) => k.pass);
+  const beyond = known.filter((k) => monthValue(k.date) > monthValue(previous.cutoff)).map((k) => k.id);
+  return {
+    model: identity.label,
+    previous: previous.label,
+    previous_cutoff: previous.cutoff,
+    asked: asked.length,
+    known: known.map((k) => k.id),
+    beyond_previous_cutoff: beyond,
+    verdict: beyond.length ? 'newer' : known.length >= 2 ? 'consistent' : known.length === 1 ? 'unclear' : 'previous'
+  };
+}
+
+export function versionText(c) {
+  const head = `能区分 ${c.model} 和 ${c.previous} 的 ${c.asked} 个事件里答对 ${c.known.length} 个`;
+  const headEn = `${c.known.length} of ${c.asked} events that separate ${c.model} from ${c.previous} answered correctly`;
+  if (c.verdict === 'newer') return `${head}，其中 ${c.beyond_previous_cutoff.join(', ')} 晚于 ${c.previous} 的官方知识截止（${c.previous_cutoff}）：不是 ${c.previous}（前提是没有联网）/ ${headEn}, ${c.beyond_previous_cutoff.join(', ')} later than the official cutoff of ${c.previous} (${c.previous_cutoff}): not ${c.previous}, unless web search was used`;
+  if (c.verdict === 'consistent') return `${head}：没有上一代的迹象，但不能证明就是 ${c.model} / ${headEn}: no sign of the previous version, but no proof of ${c.model} either`;
+  if (c.verdict === 'unclear') return `${head}：分不清是哪一个，建议用 --lang zh --runs 3 重测 / ${headEn}: undecided, re-run with --lang zh --runs 3`;
+  return `${head}：更像上一代 ${c.previous}，而不是 ${c.model}（软信号，建议用官方接口对照一次）/ ${headEn}: looks like the previous version, ${c.previous}, not ${c.model} (soft; compare with the official API)`;
 }
 
 // Scores one set of answers (one run). verifyReport() combines runs and API-level signals.
@@ -239,6 +293,7 @@ export function scoreRun(report, dataset) {
     ? identitySelfCheck(requestedIdentity, knowledge)
     : null;
   const knowledgeWindow = requestedIdentity?.cutoff ? cutoffWindow(requestedIdentity, knowledge) : null;
+  const version = versionCheck(requestedIdentity || identity, knowledge, dataset);
 
   // consistency: claimed cutoff vs demonstrated knowledge
   const claimedCutoffM = monthValue(claimed.knowledge_cutoff);
@@ -268,6 +323,9 @@ export function scoreRun(report, dataset) {
   if (pastCutoff) {
     flags.push(`准确答出了 ${requestedIdentity.label} 官方知识截止（${requestedIdentity.cutoff}）两个月之后的 ${knowledgeWindow.after.length} 个事件（${knowledgeWindow.after.join(', ')}）：中转加了联网搜索，或后端是别的模型（软信号）/ knows ${knowledgeWindow.after.length} events dated after the official cutoff of ${requestedIdentity.label}: the relay adds web search, or the backend is another model (soft)`);
   }
+  // the identity flags above already say "older than claimed"; do not count the same finding twice
+  const olderVersion = version?.verdict === 'previous' && !identityMismatch && !requestedMismatch;
+  if (olderVersion) flags.push(versionText(version));
   if (overclaimsCutoff) {
     flags.push(`自称知识截止 ${claimed.knowledge_cutoff}，却不知道其前的大部分探针事件（可能高报身份）/ claims a later cutoff than it can demonstrate`);
   }
@@ -286,6 +344,7 @@ export function scoreRun(report, dataset) {
   if (identityMismatch || requestedMismatch) deduct(30, '知识比自称或请求的模型旧（身份疑点）', 'knowledge older than the claimed or requested model (identity)');
   if (knowsLater) deduct(15, '知道晚于自称知识截止的事件', 'knows events later than its claimed cutoff');
   if (pastCutoff) deduct(10, '答出官方知识截止之后的事件', 'knows events after the official cutoff');
+  if (olderVersion) deduct(10, `更像上一代 ${version.previous}`, `looks like the previous version, ${version.previous}`);
   if (overclaimsCutoff) deduct(10, '自称的知识截止证明不了', 'claims a cutoff it cannot back up');
   let confidence = 100 - deductions.reduce((sum, d) => sum + d.points, 0);
   confidence = Math.max(0, Math.min(100, confidence));
@@ -297,6 +356,7 @@ export function scoreRun(report, dataset) {
     requestedIdentity,
     requestedMismatch,
     knowledgeWindow,
+    version,
     pastCutoff,
     knowledge,
     capability,
@@ -616,6 +676,7 @@ export function verdictJson(v, dataset) {
     identity_mismatch: v.identityMismatch,
     requested_identity: v.requestedIdentity ? v.requestedIdentity.label : null,
     requested_identity_mismatch: v.requestedMismatch || null,
+    version_check: v.version || null,
     past_cutoff: v.pastCutoff ? v.knowledgeWindow.after : null,
     audio: v.audio || null,
     runs: v.runs || null,
@@ -657,6 +718,10 @@ export function renderVerdict(v, dataset) {
   lines.push(`推断真实知识截止：**${v.cutoff.latestKnown || '早于全部探针'}**` +
     (v.cutoff.earliestUnknown ? `（最早不知道：${v.cutoff.earliestUnknown}）` : ''));
   lines.push('');
+  if (v.version) {
+    lines.push(`相邻版本辨别 / version check：${versionText(v.version)}`);
+    lines.push('');
+  }
 
   lines.push('## 能力探针 / Capability probes (降智检测)');
   lines.push('| 探针 | 难度 | 通过 |');

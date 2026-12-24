@@ -1,5 +1,5 @@
 {
-  "records_up_to": "2026-12-20",
+  "records_up_to": "2026-12-23",
   "note": "Official version changes: a model id the vendor now serves with another model or checkpoint, as the vendor states it in its own changelog, newest first. `models` are the affected ids (compared case-insensitively, a `vendor/` or `models/` prefix ignored). Used for hints in `ccfp baseline check`, `ccfp run` / `watch` / `history` / `probe --history` and listed by `ccfp models --changes`. The table ships with each release and always lags behind: a missing entry never means the vendor changed nothing.",
   "changes": [
     { "date": "2026-12-15", "vendor": "Google", "models": ["gemini-4-argon"], "from": "gemini-4-argon", "to": "gemini-4-carbon", "note": "gemini-4-argon is routed to gemini-4-carbon", "note_zh": "gemini-4-argon 改为路由到 gemini-4-carbon", "source": "https://aistudio.google.com/docs/changelog" },

@@ -148,7 +148,7 @@ describe('Responses API protocol', () => {
     assert.strictEqual(v.level, 'trustworthy', v.flags.join('\n'));
     assert.strictEqual(v.requestedMismatch, null);
     assert.ok(!v.api.notes.some((n) => n.includes('resp_')), v.api.notes.join('\n'));
-    assert.ok(v.api.notes.some((n) => /knows 2 of 2 events/.test(n)), v.api.notes.join('\n'));
+    assert.ok(v.api.notes.some((n) => /knows 2 of 4 events/.test(n)), v.api.notes.join('\n'));
     // ids from another API format (a relay converting chat completions) are a note
     const { report: conv } = await probeResponses({ answers: GPT63, idPrefix: 'chatcmpl-' });
     assert.ok(verifyReport(conv, dataset).api.notes.some((n) => n.includes('resp_')));

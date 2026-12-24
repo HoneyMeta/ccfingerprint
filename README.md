@@ -21,7 +21,7 @@
 </div>
 
 > [!TIP]
-> **v2.11 官方和中转对照 + 官方版本变更记录：** 拿中转和锚点比，查出“可疑”时，`ccfp baseline check` 会看同一个锚点最近在官方接口上的检查：官方正常，变化就只在这条线路上；官方也变了，先 `--repin`；还没查过官方，会给出要运行的命令。只读本地已有的记录，不发请求。新增 `ccfp models --changes`，列出厂商在自己的更新日志里写明的换版本（比如 2026-12-14 `deepseek-flash` 换成了 V4.1-Flash-1214），每条附来源；锚点录在换版本之前，检查时会提示锚点已经过时。身份表加入 Gemini Helium、Qwen4-35B-A3B、Mistral 5 Flash / Nano、Muse Glimmer 1.5。[看详情 →](#-长期锚点对比ccfp-baseline)
+> **v2.12 支持 Claude 5.6，并检查是不是拿 5.5 冒充 5.6：** 身份表加入 Claude Opus 5.6、Claude Sonnet 5.6 和 GPT-6.2 Cyber。5.5 和 5.6 知道的事情大部分相同，原来的知识自检分不开；现在 `ccfp verify` / `ccfp probe` 会单独看几件“5.6 知道、5.5 基本不知道”的事（2025 年图灵奖、2026 年阿贝尔奖等），一件都答不出就提示“更像上一代”。已用真实的 5.5 和 5.6 核对过；Sonnet 用英文测时分不开，请用中文测。[看详情 →](#怎么区分-claude-56-和-55)
 
 **你是不是经常感觉 AI 模型"降智"了？怀疑实际使用的模型被偷偷替换，并非服务商所宣称的那个？**
 
@@ -137,10 +137,10 @@ export CCFP_API_KEY=sk-...
 $env:CCFP_API_KEY="sk-..."
 
 # OpenAI 兼容接口（大多数中转）
-ccfp probe --base-url https://relay.example.com/v1 --model claude-opus-5-5
+ccfp probe --base-url https://relay.example.com/v1 --model claude-opus-5-6
 
 # Anthropic Messages 接口，快速模式，重复 3 轮查轮换路由
-ccfp probe --api anthropic --base-url https://relay.example.com --model claude-opus-5-5 --quick --runs 3
+ccfp probe --api anthropic --base-url https://relay.example.com --model claude-opus-5-6 --quick --runs 3
 
 # Google Gemini 原生接口（key 也可以放在 GEMINI_API_KEY）
 ccfp probe --api gemini --base-url https://generativelanguage.googleapis.com --model gemini-4-carbon
@@ -159,14 +159,28 @@ ccfp probe --api responses --base-url https://relay.example.com/v1 --model gpt-6
 （“中转不转发音频”和“后端不支持音频”分不开）。这一项还没有在官方接口上实测过，所以标为实验性，不会单独定案。
 中转不支持 `/v1/responses` 时 ccfp 会直接提示改用 `--api openai`，不出结论。
 
+#### 怎么区分 Claude 5.6 和 5.5
+
+中转拿 5.5 当 5.6 卖，两边的知识大部分重合，光看“该知道的知不知道”查不出来。请求（或自称）的是 Opus 5.6 / Sonnet 5.6 时，ccfp 会另外数一遍处在两代之间的事件答对几个：
+
+| 答对 | 结论 |
+|------|------|
+| 0 个 | 更像上一代 5.5，软疑点，扣 10 分 |
+| 1 个 | 分不清，建议 `--lang zh --runs 3` 重测 |
+| 2 个以上 | 没有 5.5 的迹象，但不能证明就是 5.6 |
+| 答对了 2026 年 6 月（5.5 的官方知识截止）以后的事 | 不是 5.5，前提是中转没有加联网搜索 |
+
+2026-12-23 用真实模型核对（每题单独问，不给工具）：Opus 5.6 中英文都是 4 题全对，Opus 5.5 中文 0 题，英文只有一次答对 1 题；Sonnet 5.6 答对 3–4 题，
+Sonnet 5.5 中文 0 题，**英文却能答对 3 题**。所以查 Sonnet 请用中文（默认就是），`--lang en` 查不出 5.5 冒充 5.6。每个模型只测了几次，拿不准时仍以和官方 API 对比为准。
+
 `--base-url` 写到 `/v1`（或 `/v4`、`/v1beta/openai`）或只写域名都行。不确定 ccfp 认不认得某个模型？`ccfp models <模型 ID>`
 会显示它被识别成哪个模型、发布月份、知识截止、应当知道哪些事件，以及厂商官方接口的响应 id 格式。原始报告存到 `ccfp-report.json`（`--report` 可改），鉴定结论存到 `ccfp-verdict.md`。
 
 **和官方 API 对比（最可靠）**：先用官方 key 跑一次存成基准，再用同样参数测中转：
 
 ```bash
-ccfp probe --base-url https://api.anthropic.com --api anthropic --model claude-opus-5-5 --quick --report official.json
-ccfp probe --base-url https://relay.example.com --api anthropic --model claude-opus-5-5 --quick --baseline official.json
+ccfp probe --base-url https://api.anthropic.com --api anthropic --model claude-opus-5-6 --quick --report official.json
+ccfp probe --base-url https://relay.example.com --api anthropic --model claude-opus-5-6 --quick --baseline official.json
 ```
 
 基准和被测报告必须用同一版本 dataset、同一 `--lang`、同一探针集（都加或都不加 `--quick`），否则不比。ccfingerprint 不自带任何模型的"标准答案"指纹，基准要你自己用官方接口生成。
@@ -189,7 +203,7 @@ ccfp compare relay-a.json relay-b.json relay-c.json --baseline official.json
 | 响应 id 不是厂商官方格式（Claude 走 Messages 接口是 `msg_…`，MiniMax 是 32 位十六进制） | 中转做了协议转换（只作提示，不扣分） |
 | 返回的 `model` 是厂商官方路由到的新模型（如 Gemini 4 Argon → Gemini 4 Carbon） | 不算替换，只作提示 |
 
-每题一个请求：完整版约 31 个，`--quick` 约 17 个，另加 3 个极短的 canary 请求（`--canary 0` 关闭）。`--runs N` 会把请求数乘以 N。
+每题一个请求：完整版 40 个，`--quick` 19 个，另加 3 个极短的 canary 请求（`--canary 0` 关闭）。`--runs N` 会把请求数乘以 N。
 
 ## 🧠 降智检测（`ccfp iq`）
 
@@ -351,7 +365,7 @@ ccfp history ccfp-runs/history.jsonl --html history.html
 
 ```bash
 ccfp verify ccfp-report.json --json --fail-under 75
-ccfp probe --base-url "$RELAY_URL" --model claude-sonnet-5-5 --quick --json --fail-under 75
+ccfp probe --base-url "$RELAY_URL" --model claude-sonnet-5-6 --quick --json --fail-under 75
 ```
 
 退出码：`0` 正常；`1` 参数或文件错误；`2` 可信度低于 `--fail-under`，或加了 `--fail-on-drift` 且与上次相比有变化。`--json` 把结论（等级、分数、疑点、接口信号）以 JSON 输出到 stdout，Markdown 仍会写到 `--output`。
@@ -432,7 +446,17 @@ Skill 文件设置了 `disable-model-invocation: true`，只有你主动调用�
 
 ## 🆕 更新日志
 
-### v2.11
+### v2.12
+
+- **Claude 5.6**：身份表加入 Claude Opus 5.6、Claude Sonnet 5.6（2026-12-21 发布，知识截止 2026-10，100 万上下文）和 GPT-6.2 Cyber（2026-12-21，只对获批机构开放）。
+- **相邻版本辨别**：请求 5.6 时检查后端是不是更像 5.5，见 [怎么区分 Claude 5.6 和 5.5](#怎么区分-claude-56-和-55)。结论写在鉴定报告里，`--json` 里是 `version_check`。
+- **新增 5 道知识题**：2025 年图灵奖、2026 年阿贝尔奖（快速模式也有）、DeepSeek V4 发布时间、2026 年 NBA 总冠军、2026 年世界杯决赛。完整版现在 40 个请求，`--quick` 19 个。
+- `ccfp models <模型 ID>` 会显示这个型号能和哪个上一代区分、有几道题。
+- 数据集 2.12.0：旧数据集的 `--baseline` 报告和历史里的 canary 比较，要用新版本各跑一次后才恢复；`/fingerprint` 用户请重新运行 `ccfp init`。`ccfp baseline` 的锚点不受影响。
+
+<details>
+<summary><b>v2.11：官方和中转对照、官方版本变更记录</b></summary>
+
 
 - **官方和中转对照**（`ccfp baseline check`）：中转查出“可疑”或“确认”时，看同一个锚点最近在官方接口上的检查，给出三种结论之一：
   变化只在这条线路上；官方也变了，先 `--repin`；还没查过官方（附命令）。只读已有记录，不发请求。
@@ -446,6 +470,8 @@ Skill 文件设置了 `disable-model-invocation: true`，只有你主动调用�
 - 锚点自己走中转时，返回的 `model` 变了不再说“官方可能换了版本”。
 - 数据集 2.11.0，没有新题，锚点照常可用。旧数据集生成的 `--baseline` 报告和 probe 历史里的 canary 比较，要等用新版本各跑一次后才恢复；
   `/fingerprint` 用户重新运行 `ccfp init` 可以去掉数据集版本不一致的提示。
+
+</details>
 
 <details>
 <summary><b>v2.10：长期锚点、社区共享基准、出题器编号</b></summary>

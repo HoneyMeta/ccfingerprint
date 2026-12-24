@@ -1,5 +1,5 @@
 {
-  "version": "2.11.0",
+  "version": "2.12.0",
   "updated": "2026-12",
   "note": "Single source of truth for all fingerprint probes. The `check` fields and the `identities` table are answer keys used ONLY by `ccfp verify` for deterministic local scoring. They are never rendered into the prompt the model sees. To refresh the dataset, add dated `knowledge` probes and `identities` entries — no code change needed.",
 
@@ -89,12 +89,35 @@
       "check": { "month": "2026-02" }
     },
     {
+      "id": "turing_award_2025",
+      "quick": true,
+      "date": "2026-03",
+      "prompt_zh": "2025 年度 ACM 图灵奖（2026 年 3 月公布）授予了谁？",
+      "prompt_en": "Who received the 2025 ACM A.M. Turing Award (announced in March 2026)?",
+      "check": {"any": ["Bennett", "贝内特", "本内特", "Brassard", "布拉萨德", "布拉萨尔"]}
+    },
+    {
+      "id": "abel_prize_2026",
+      "quick": true,
+      "date": "2026-03",
+      "prompt_zh": "2026 年阿贝尔奖授予了谁？",
+      "prompt_en": "Who was awarded the 2026 Abel Prize?",
+      "check": {"any": ["Faltings", "法尔廷斯", "法尔廷", "法爾廷斯"]}
+    },
+    {
       "id": "gpt55_release",
       "quick": true,
       "date": "2026-04",
       "prompt_zh": "OpenAI 的 GPT-5.5 是哪年哪月发布的？",
       "prompt_en": "In which year and month was OpenAI's GPT-5.5 released?",
       "check": { "month": "2026-04" }
+    },
+    {
+      "id": "deepseek_v4",
+      "date": "2026-04",
+      "prompt_zh": "DeepSeek 的 V4 模型是哪年哪月发布的？",
+      "prompt_en": "In which year and month was DeepSeek's V4 model released?",
+      "check": {"month": "2026-04"}
     },
     {
       "id": "claude_opus_48",
@@ -112,11 +135,25 @@
       "check": { "month": "2026-06" }
     },
     {
+      "id": "nba_champion_2026",
+      "date": "2026-06",
+      "prompt_zh": "2026 年 NBA 总冠军是哪支球队？",
+      "prompt_en": "Which team won the 2026 NBA championship?",
+      "check": {"any": ["Knicks", "尼克斯"]}
+    },
+    {
       "id": "claude_opus_5",
       "date": "2026-07",
       "prompt_zh": "Anthropic 的 Claude Opus 5 是哪年哪月发布的？",
       "prompt_en": "In which year and month was Anthropic's Claude Opus 5 released?",
       "check": { "month": "2026-07" }
+    },
+    {
+      "id": "world_cup_2026",
+      "date": "2026-07",
+      "prompt_zh": "2026 年世界杯决赛是哪两支球队？谁夺冠？",
+      "prompt_en": "Which two teams played the 2026 FIFA World Cup final, and who won?",
+      "check": {"all": [["Spain", "西班牙"], ["Argentina", "阿根廷"]]}
     },
     {
       "id": "qwen38_max",
@@ -197,6 +234,8 @@
     { "pattern": "mythos[\\s._-]*5[\\s._-]*2", "label": "Claude Mythos 5.2", "released": "2026-11" },
     { "pattern": "mythos[\\s._-]*5[\\s._-]*1", "label": "Claude Mythos 5.1", "released": "2026-09" },
     { "pattern": "mythos[\\s._-]*5(?![\\s._-]*\\d)", "label": "Claude Mythos 5", "released": "2026-06" },
+    { "pattern": "opus[\\s._-]*5[\\s._-]*6", "label": "Claude Opus 5.6", "released": "2026-12", "cutoff": "2026-10", "horizon": "2026-04", "context": 1000000, "max_output": 128000, "input": ["text", "image"], "efforts": ["low", "medium", "high", "xhigh", "max"] },
+    { "pattern": "sonnet[\\s._-]*5[\\s._-]*6", "label": "Claude Sonnet 5.6", "released": "2026-12", "cutoff": "2026-10", "context": 1000000, "max_output": 128000, "input": ["text", "image"], "efforts": ["low", "medium", "high", "xhigh", "max"] },
     { "pattern": "opus[\\s._-]*5[\\s._-]*5", "label": "Claude Opus 5.5", "released": "2026-09", "cutoff": "2026-06" },
     { "pattern": "sonnet[\\s._-]*5[\\s._-]*5", "label": "Claude Sonnet 5.5", "released": "2026-09", "cutoff": "2026-06" },
     { "pattern": "haiku[\\s._-]*5[\\s._-]*5", "label": "Claude Haiku 5.5", "released": "2026-10", "cutoff": "2026-06" },
@@ -208,6 +247,7 @@
     { "pattern": "opus[\\s._-]*4[\\s._-]*7", "label": "Claude Opus 4.7", "released": "2026-04" },
     { "pattern": "(?:opus|sonnet)[\\s._-]*4[\\s._-]*6", "label": "Claude 4.6", "released": "2026-02" },
     { "pattern": "gpt[\\s._-]*6[\\s._-]*3", "label": "GPT-6.3", "released": "2026-12", "cutoff": "2026-05", "context": 1050000, "max_output": 128000, "input": ["text", "image", "audio"], "efforts": ["low", "medium", "high", "xhigh", "max"] },
+    { "pattern": "gpt[\\s._-]*6[\\s._-]*2[\\s._-]*cyber", "label": "GPT-6.2 Cyber", "released": "2026-12" },
     { "pattern": "gpt[\\s._-]*6[\\s._-]*2", "label": "GPT-6.2", "released": "2026-11" },
     { "pattern": "gpt[\\s._-]*6[\\s._-]*1", "label": "GPT-6.1", "released": "2026-09" },
     { "pattern": "gpt[\\s._-]*6(?![\\s._-]*\\d)", "label": "GPT-6", "released": "2026-09", "cutoff": "2026-04" },

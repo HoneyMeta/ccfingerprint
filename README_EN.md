@@ -22,13 +22,11 @@ context behind an API relay: one command tells you.</p>
 </div>
 
 > [!TIP]
-> **New in v2.11: official API vs relay, and a log of official version changes.** When a relay checked against an anchor
-> turns "suspect", `ccfp baseline check` looks at the same anchor's recent checks on the official API: official normal means
-> the change is only on this route; official changed too means `--repin` first; no official check yet gets the command to run
-> one. It reads the stored checks only and sends nothing. `ccfp models --changes` lists the version changes vendors state in
-> their own changelogs (e.g. `deepseek-flash` moved to V4.1-Flash-1214 on 2026-12-14), each with its source; when an anchor
-> predates such a change, the check says the anchor is stale. New identities: Gemini Helium, Qwen4-35B-A3B, Mistral 5 Flash /
-> Nano, Muse Glimmer 1.5. [Details →](#-long-term-anchor-ccfp-baseline)
+> **New in v2.12: Claude 5.6, and a check for 5.5 sold as 5.6.** The identity table knows Claude Opus 5.6, Claude Sonnet 5.6
+> and GPT-6.2 Cyber. 5.5 and 5.6 know mostly the same things, so the usual knowledge check cannot separate them. `ccfp verify`
+> and `ccfp probe` now also look at a few events that 5.6 knows and 5.5 mostly does not (the 2025 Turing Award, the 2026 Abel
+> Prize, …); knowing none of them is reported as "looks like the previous version". Checked against the real 5.5 and 5.6
+> models; for Sonnet it works in Chinese (`--lang zh`) but not in English. [Details →](#telling-claude-56-from-55)
 
 **Ever feel like your AI assistant suddenly got "dumber"? Suspect the model was secretly swapped and isn't actually what the provider claims?**
 
@@ -148,10 +146,10 @@ export CCFP_API_KEY=sk-...
 $env:CCFP_API_KEY="sk-..."
 
 # OpenAI-compatible endpoint (most relays)
-ccfp probe --base-url https://relay.example.com/v1 --model claude-opus-5-5 --lang en
+ccfp probe --base-url https://relay.example.com/v1 --model claude-opus-5-6 --lang en
 
 # Anthropic Messages endpoint, quick mode, 3 runs to catch rotating routing
-ccfp probe --api anthropic --base-url https://relay.example.com --model claude-opus-5-5 --quick --runs 3 --lang en
+ccfp probe --api anthropic --base-url https://relay.example.com --model claude-opus-5-6 --quick --runs 3 --lang en
 
 # Google Gemini, native API (key from GEMINI_API_KEY or CCFP_API_KEY)
 ccfp probe --api gemini --base-url https://generativelanguage.googleapis.com --model gemini-4-carbon --lang en
@@ -173,6 +171,23 @@ audio and a backend without audio input look the same. The probe has not been ru
 it is experimental and never decides a verdict on its own. If the relay has no `/v1/responses`, ccfp says so and
 suggests `--api openai` instead of scoring empty answers.
 
+#### Telling Claude 5.6 from 5.5
+
+When a relay sells 5.5 as 5.6, both know mostly the same things, so "does it know what it must know" finds nothing. When the
+requested (or self-declared) model is Opus 5.6 or Sonnet 5.6, ccfp also counts the correct answers to events between the two versions:
+
+| Correct | Conclusion |
+|---------|------------|
+| 0 | Looks like the previous version, 5.5: a soft flag, −10 |
+| 1 | Undecided; re-run with `--lang zh --runs 3` |
+| 2 or more | No sign of 5.5, but no proof of 5.6 |
+| Any event after June 2026, the official 5.5 cutoff | Not 5.5, unless the relay adds web search |
+
+Checked against the real models on 2026-12-23 (one question per call, no tools). Opus 5.6 answered all 4 events in both
+languages; Opus 5.5 none in Chinese and, in one English run, one. Sonnet 5.6 answered 3 or 4; Sonnet 5.5 none in Chinese **but
+3 in English**. So test Sonnet with `--lang zh`: an English run does not expose Sonnet 5.5 sold as 5.6. Each model was run only
+a few times; when in doubt, compare with the official API.
+
 `--base-url` may end in `/v1` (or `/v4`, `/v1beta/openai`) or be just the host. Not sure whether ccfp knows a
 model? `ccfp models <id>` shows how the id resolves: release month, knowledge cutoff, the events it must know and the
 response-id format of the vendor's own API. The raw report goes to `ccfp-report.json` (change it with `--report`) and the verdict to `ccfp-verdict.md`.
@@ -180,8 +195,8 @@ response-id format of the vendor's own API. The raw report goes to `ccfp-report.
 **Compare with the official API (most reliable).** Run once with an official key and save it as the baseline, then test the relay with the same options:
 
 ```bash
-ccfp probe --base-url https://api.anthropic.com --api anthropic --model claude-opus-5-5 --quick --lang en --report official.json
-ccfp probe --base-url https://relay.example.com --api anthropic --model claude-opus-5-5 --quick --lang en --baseline official.json
+ccfp probe --base-url https://api.anthropic.com --api anthropic --model claude-opus-5-6 --quick --lang en --report official.json
+ccfp probe --base-url https://relay.example.com --api anthropic --model claude-opus-5-6 --quick --lang en --baseline official.json
 ```
 
 The baseline and the tested report must use the same dataset version, the same `--lang` and the same probe set (both with or both without `--quick`); otherwise the baseline is ignored. ccfingerprint ships no reference fingerprints for any model. You make the baseline yourself from the official endpoint.
@@ -204,7 +219,7 @@ ccfp compare relay-a.json relay-b.json relay-c.json --baseline official.json --l
 | Response ids not in the vendor's own format (`msg_…` for Claude on the Messages API, 32 hex digits for MiniMax) | The relay converts another protocol (shown as a note, no penalty) |
 | A `model` field the vendor officially routes to (e.g. Gemini 4 Argon → Gemini 4 Carbon) | Not a swap; shown as a note |
 
-One request per probe: about 31 for the full set, 17 with `--quick`, plus 3 tiny canary requests (`--canary 0` turns them off). `--runs N` multiplies the request count by N.
+One request per probe: 40 for the full set, 19 with `--quick`, plus 3 tiny canary requests (`--canary 0` turns them off). `--runs N` multiplies the request count by N.
 
 ## 🧠 Downgrade check (`ccfp iq`)
 
@@ -366,7 +381,7 @@ The thresholds sit above the normal noise of a probe run, so one unlucky answer 
 
 ```bash
 ccfp verify ccfp-report.json --json --fail-under 75
-ccfp probe --base-url "$RELAY_URL" --model claude-sonnet-5-5 --quick --json --fail-under 75
+ccfp probe --base-url "$RELAY_URL" --model claude-sonnet-5-6 --quick --json --fail-under 75
 ```
 
 Exit codes: `0` ok; `1` bad arguments or files; `2` confidence below `--fail-under`, or a change since the previous run with `--fail-on-drift`. `--json` prints the verdict (level, score, flags, API signals) as JSON on stdout; the Markdown is still written to `--output`.
@@ -447,7 +462,21 @@ Skill files set `disable-model-invocation: true`, so the probe only runs when yo
 
 ## 🆕 Changelog
 
-### v2.11
+### v2.12
+
+- **Claude 5.6**: Claude Opus 5.6 and Claude Sonnet 5.6 (released 2026-12-21, knowledge cutoff October 2026, 1M context) and
+  GPT-6.2 Cyber (2026-12-21, approved organisations only) in the identity table.
+- **Version check**: when 5.6 is requested, does the backend look like 5.5? See [Telling Claude 5.6 from 5.5](#telling-claude-56-from-55).
+  In the verdict, and as `version_check` in `--json`.
+- **5 new knowledge probes**: the 2025 Turing Award and the 2026 Abel Prize (also in quick mode), the DeepSeek V4 release month, the
+  2026 NBA champion and the 2026 World Cup final. The full set is now 40 requests, `--quick` 19.
+- `ccfp models <id>` shows which previous version a model can be told apart from, and with how many probes.
+- Dataset 2.12.0: `--baseline` reports and history canary comparisons from the old dataset resume after one run with the new version;
+  `/fingerprint` users should run `ccfp init` again. `ccfp baseline` anchors are unaffected.
+
+<details>
+<summary><b>v2.11: official API vs relay, log of official version changes</b></summary>
+
 
 - **Official API vs relay** (`ccfp baseline check`): when a relay is suspect or confirmed, the same anchor's recent checks on
   the official API decide one of three conclusions: the change is only on this route; the official side changed as well,
@@ -465,6 +494,8 @@ Skill files set `disable-model-invocation: true`, so the probe only runs when yo
 - A new returned `model` value no longer says "the provider may have switched versions" when the anchor itself is on a relay.
 - Dataset 2.11.0, no new probes; anchors keep working. `--baseline` reports and probe-history canary comparisons from the old
   dataset resume after one run with the new version; `/fingerprint` users can run `ccfp init` again to drop the dataset-version warning.
+
+</details>
 
 <details>
 <summary><b>v2.10: long-term anchor, community baseline, generator id</b></summary>

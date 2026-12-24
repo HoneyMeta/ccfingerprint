@@ -57,6 +57,8 @@ describe('Claude 5 family ids', () => {
   it('resolves current model ids in the forms vendors and relays use', () => {
     const cases = {
       'Claude Opus 5.5': ['claude-opus-5-5', 'claude-opus-5-5-20260922', 'anthropic/claude-opus-5.5', 'us.anthropic.claude-opus-5-5-v1:0', 'claude-opus-5-5[1m]'],
+      'Claude Opus 5.6': ['claude-opus-5-6', 'anthropic/claude-opus-5.6', 'global.anthropic.claude-opus-5-6', 'claude-opus-5-6[1m]'],
+      'Claude Sonnet 5.6': ['claude-sonnet-5-6', 'claude-sonnet-5.6'],
       'Claude Sonnet 5.5': ['claude-sonnet-5-5', 'claude-sonnet-5.5'],
       'Claude Haiku 5.5': ['claude-haiku-5-5', 'claude-haiku-5-5-20261015'],
       'Claude Fable 5.2': ['claude-fable-5-2', 'claude-fable-5.2']
@@ -66,6 +68,7 @@ describe('Claude 5 family ids', () => {
     }
     assert.strictEqual(findIdentity('claude-opus-5', dataset)?.label, 'Claude Opus 5');
     assert.ok(!sameModel('claude-opus-5-5', 'claude-haiku-5-5', dataset));
+    assert.ok(!sameModel('claude-opus-5-6', 'claude-opus-5-5', dataset));
     assert.ok(!sameModel('claude-fable-5-2', 'claude-fable-5-1', dataset));
   });
 });

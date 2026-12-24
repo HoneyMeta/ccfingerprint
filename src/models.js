@@ -1,5 +1,5 @@
 import { loadDataset } from './init.js';
-import { findIdentity, knowledgeHorizon, monthLabel, monthValue, expectedIdFormat } from './verify.js';
+import { findIdentity, knowledgeHorizon, monthLabel, monthValue, expectedIdFormat, previousVersion, separatingEvents } from './verify.js';
 import { modelClass } from './iq.js';
 import { PROTOCOLS } from './probe.js';
 import { changesFor, loadVendorChanges } from './vendor-changes.js';
@@ -32,6 +32,7 @@ export function resolveModel(id, dataset = loadDataset(), changes = loadVendorCh
   if (!identity) return { id, known: false, class: cls, version_changes: versionChanges };
   const horizon = knowledgeHorizon(identity);
   const shouldKnow = (dataset.knowledge || []).filter((k) => monthValue(k.date) <= horizon).map((k) => k.id);
+  const previous = previousVersion(identity, dataset);
   const ids = {};
   for (const protocol of PROTOCOLS) {
     const f = expectedIdFormat(protocol, identity);
@@ -48,6 +49,7 @@ export function resolveModel(id, dataset = loadDataset(), changes = loadVendorCh
     class: cls,
     knowledge_horizon: monthLabel(horizon),
     should_know: shouldKnow,
+    told_apart_from: previous ? { label: previous.label, probes: separatingEvents(identity, previous, dataset.knowledge || []).map((k) => k.id) } : null,
     response_ids: ids,
     version_changes: versionChanges
   };
@@ -112,6 +114,7 @@ export function renderResolved(r, lang = 'zh') {
     if (r.input) L.push(`| ${en ? 'Input' : '输入'} | ${r.input.join(', ')} |`);
     if (r.efforts) L.push(`| ${en ? 'Reasoning effort' : '推理强度'} | ${r.efforts.join(', ')} |`);
     L.push(`| ${en ? 'Must know events up to' : '应知道的事件截至'} | ${r.knowledge_horizon} (${r.should_know.length}) |`);
+    if (r.told_apart_from) L.push(`| ${en ? 'Told apart from' : '可与上一代区分'} | ${r.told_apart_from.label} (${r.told_apart_from.probes.length} ${en ? 'probes' : '题'}) |`);
     for (const [p, d] of Object.entries(r.response_ids)) L.push(`| ${en ? 'Response id' : '响应 id'} (${p}) | ${d} |`);
   }
   for (const e of r.version_changes || []) L.push(`| ${en ? 'Official version change' : '官方版本变更'} | ${e.date}: ${changeNote(e, en)} (${e.source}) |`);
