@@ -1,5 +1,16 @@
 # Changelog
 
+## 2.13.0 (2026-12-27)
+
+- `ccfp run` / `ccfp watch`, push messages: `"notify"` in the config sends a message to a Feishu / Lark, DingTalk, WeCom, Slack or Discord group, or as JSON to any other webhook, when an endpoint changed since its previous run, starts failing, drops below `fail_under`, or gets another anchor verdict. A failure, a score under the limit and an anchor verdict are told once when they start and once when they end, not every round. `"on": "always"` sends a message every round.
+- Entry: `{ "url_env": "CCFP_WEBHOOK", "secret_env": "CCFP_WEBHOOK_SECRET", "type": "feishu", "on": "change" }`, a list of them, or just the variable name. Only `url_env` is required; the service is recognised by the host. `secret_env` is for the "signature" setting of Feishu / Lark and DingTalk robots. A webhook URL or secret written into the config is refused, and neither appears in output, reports or error messages.
+- `<out_dir>/notify-state.json` keeps, per group, what was already said. A message that could not be delivered (three attempts) is sent along with the next one, and `ccfp run` exits with code 1.
+- `ccfp notify --config <file>` sends a test message to every group and shows the service's own error. `--no-notify` (run, watch) skips the messages once.
+- Messages hold endpoint names, scores and what changed, in the language of the run; no key, no base URL, no path. Names an endpoint returns cannot mention people in the group (Feishu `<at>`, Slack `<!channel>`, Discord mentions).
+- Tested against a local server, and against the six real services (Feishu and Lark counted separately) with invalid addresses: each answered with its own "invalid webhook" error. Delivery to a real group and the signature check were not tested.
+- Identity table: Kimi K3.2 (Kimi K3.2 Flash, 2026-12-22; https://www.kimi.com/en/blog/kimi-k3-2-flash). It used to be taken for Kimi K3. The vendor has not published an API model id yet; any id with `kimi-k3.2` in it matches. The dataset version stays 2.12.0, so histories and baselines continue.
+- Version-change log checked up to 2026-12-27: no new entries.
+
 ## 2.12.0 (2026-12-23)
 
 - Identity table: Claude Opus 5.6 and Claude Sonnet 5.6 (`claude-opus-5-6`, `claude-sonnet-5-6`; released 2026-12-21, reliable knowledge cutoff October 2026, 1M context, 128K output, efforts low / medium / high / xhigh / max; https://platform.claude.com/docs/en/about-claude/models/overview) and GPT-6.2 Cyber (`gpt-6.2-cyber`, 2026-12-21, Responses API, approved organisations only; https://developers.openai.com/api/docs/changelog).

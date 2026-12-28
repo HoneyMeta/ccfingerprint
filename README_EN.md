@@ -22,11 +22,9 @@ context behind an API relay: one command tells you.</p>
 </div>
 
 > [!TIP]
-> **New in v2.12: Claude 5.6, and a check for 5.5 sold as 5.6.** The identity table knows Claude Opus 5.6, Claude Sonnet 5.6
-> and GPT-6.2 Cyber. 5.5 and 5.6 know mostly the same things, so the usual knowledge check cannot separate them. `ccfp verify`
-> and `ccfp probe` now also look at a few events that 5.6 knows and 5.5 mostly does not (the 2025 Turing Award, the 2026 Abel
-> Prize, …); knowing none of them is reported as "looks like the previous version". Checked against the real 5.5 and 5.6
-> models; for Sonnet it works in Chinese (`--lang zh`) but not in English. [Details →](#telling-claude-56-from-55)
+> **New in v2.13: a message when something changes.** While `ccfp watch` or a scheduled job keeps an eye on your relays, a swapped
+> model, a failing endpoint or a score below your limit is sent to your Slack, Discord, Feishu / Lark, DingTalk or WeCom group.
+> One line in the config; the same problem is told once. [Set it up →](#get-a-message-when-something-changes)
 
 **Ever feel like your AI assistant suddenly got "dumber"? Suspect the model was secretly swapped and isn't actually what the provider claims?**
 
@@ -46,8 +44,8 @@ CCFingerprint makes the model answer a set of probes, then scores the answers **
   reasoning tokens. Model swaps, rotating routes and injected hidden prompts leave traces here.
 - **Compares against the official API**: save one run against the official endpoint as a baseline, then compare a
   relay: same tokenizer or not, a fixed number of extra tokens or not.
-- **Keeps watching**: `ccfp run` / `ccfp watch` test many endpoints on a schedule and alert when one changes;
-  works with cron and CI.
+- **Keeps watching**: `ccfp run` / `ccfp watch` test many endpoints on a schedule and message your Slack, Discord, Feishu / Lark,
+  DingTalk or WeCom group when one changes; works with cron and CI.
 - **Catches a slow decline of the provider itself**: `ccfp baseline` keeps comparing with one fixed anchor, and the
   opt-in community baseline tells a change on the official side from a problem with your line.
 - **Reports you can share**: Markdown, a self-contained HTML page (light/dark), JSON; CI-friendly exit codes.
@@ -362,6 +360,52 @@ ccfp history ccfp-runs/history.jsonl --html history.html
 - An endpoint whose key is missing is skipped and listed in the summary; the others still run (exit code 1 at the end).
 - Prefer the system scheduler over a long-running `watch`? Run `ccfp run --config ccfp.config.json --fail-on-drift` from cron or Task Scheduler. A single endpoint works too: `ccfp probe … --history history.jsonl --fail-on-drift`.
 
+### Get a message when something changes
+
+Create an incoming webhook in your chat app, put its URL in an environment variable, and name that variable in `ccfp.config.json`:
+
+```json
+"notify": { "url_env": "CCFP_WEBHOOK" }
+```
+
+```bash
+ccfp notify --config ccfp.config.json                 # send a test message first
+ccfp watch --config ccfp.config.json --every 6h       # then get a message whenever something changes
+```
+
+A message looks like this:
+
+```text
+[ccfp] 2 of 3 endpoints need a look · 2026-12-27 20:31
+
+relay-a (71/100 questionable)
+- [strong] canary prompt tokens 40 → 52: the same request is now tokenized differently or wrapped in a different hidden prompt, so the backend changed
+- [strong] new model field claude-sonnet-5-6 (was claude-opus-5-6)
+- [strong] verdict trustworthy → questionable
+- confidence 92 → 71
+
+relay-b (failed)
+- could not be probed: HTTP 401: invalid api key
+
+Others:
+- official: 96/100 trustworthy
+
+Details: ccfp-runs/summary.md
+```
+
+| Service | Notes |
+|---------|-------|
+| Slack | Incoming Webhooks |
+| Discord | Channel settings → Integrations → Webhooks; cut at 2,000 characters |
+| Feishu / Lark, DingTalk | Custom robot. With signature checking on, put the secret in a variable and name it in `secret_env`; with keyword checking, use the keyword `ccfp` |
+| WeCom | Group robot; cut at 2,048 bytes |
+| Anything else (n8n, your own service) | Any https URL, or http on a private network. Receives JSON with `text`, `events` and `endpoints` |
+
+- **When**: an endpoint changed since its previous run (table below), started failing, fell below `fail_under`, or got another anchor verdict. A failure, a low score and an anchor verdict are told once when they start and once when they end. Add `"on": "always"` for a message every round.
+- **Nothing gets lost**: an undelivered message is sent along with the next one, and `ccfp run` exits with code 1.
+- **The URL is a password**: whoever has it can post to your group, so the config file holds only the variable name and a URL in it is refused. Messages contain no key, base URL or local path.
+- For several groups make `notify` a list; `--no-notify` skips the messages once. The service is recognised by its host; behind your own forwarding address set `"type"` (`slack`, `discord`, `feishu`, `dingtalk`, `wecom`, `json`).
+
 **What counts as a change since the previous run of the same endpoint:**
 
 | Change | Strength |
@@ -396,6 +440,7 @@ Exit codes: `0` ok; `1` bad arguments or files; `2` confidence below `--fail-und
 | `ccfp compare <reports...>` | Compare several reports side by side |
 | `ccfp run --config <file>` | Probe every endpoint in a config file, compare, record history |
 | `ccfp watch --config <file> --every <interval>` | `run` on a timer (`30m`, `6h`, `1d`) |
+| `ccfp notify --config <file>` | Send a test message to every group in the config |
 | `ccfp history [file]` | Show the history and what changed between runs |
 | `ccfp iq --base-url <url> --model <id>` | Downgrade check (options: `ccfp iq --help` and above) |
 | `ccfp iq --sheet` / `--grade <reply>` | Downgrade check for chat apps: write a sheet / grade the reply |
@@ -431,7 +476,8 @@ Exit codes: `0` ok; `1` bad arguments or files; `2` confidence below `--fail-und
 | `--crosscheck` | probe | Print the cross-check text at the end | not printed |
 | `--history <file>` | probe, run, watch | JSONL history file; flags changes since the previous run | run: `<out_dir>/history.jsonl` |
 | `--fail-on-drift` | probe, run, watch, history | Exit with code 2 if an endpoint changed since its previous run | off |
-| `--config <file>` | run, watch | Endpoint config (JSON) | - |
+| `--config <file>` | run, watch, notify | Endpoint config (JSON) | - |
+| `--no-notify` | run, watch | Do not send messages this time | sent when `notify` is set |
 | `--out-dir <dir>` | run, watch | Where reports go | ccfp-runs |
 | `--every <interval>` / `--times <n>` | watch | Interval between rounds / stop after n rounds | - / until stopped |
 | `--last <n>` | history | Rows per endpoint | 20 |
@@ -462,7 +508,18 @@ Skill files set `disable-model-invocation: true`, so the probe only runs when yo
 
 ## 🆕 Changelog
 
-### v2.12
+### v2.13
+
+- **A message when something changes**: Slack, Discord, Feishu / Lark, DingTalk, WeCom or any webhook. See
+  [Get a message when something changes](#get-a-message-when-something-changes).
+- `ccfp notify` sends a test message; `--no-notify` skips the messages once.
+- The formats follow each vendor's documentation and were tried against the real services with invalid addresses; each answered with its
+  own "invalid webhook" error. Delivery to a real group and the signature check are untested; please open an issue if something is off.
+- Kimi K3.2 (Kimi K3.2 Flash, released 2026-12-22) in the identity table; it used to be taken for Kimi K3. The dataset version is
+  unchanged, so histories and baselines continue.
+
+<details>
+<summary><b>v2.12: Claude 5.6, and a check for 5.5 sold as 5.6</b></summary>
 
 - **Claude 5.6**: Claude Opus 5.6 and Claude Sonnet 5.6 (released 2026-12-21, knowledge cutoff October 2026, 1M context) and
   GPT-6.2 Cyber (2026-12-21, approved organisations only) in the identity table.
@@ -473,6 +530,8 @@ Skill files set `disable-model-invocation: true`, so the probe only runs when yo
 - `ccfp models <id>` shows which previous version a model can be told apart from, and with how many probes.
 - Dataset 2.12.0: `--baseline` reports and history canary comparisons from the old dataset resume after one run with the new version;
   `/fingerprint` users should run `ccfp init` again. `ccfp baseline` anchors are unaffected.
+
+</details>
 
 <details>
 <summary><b>v2.11: official API vs relay, log of official version changes</b></summary>

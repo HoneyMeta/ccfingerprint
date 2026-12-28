@@ -21,7 +21,7 @@
 </div>
 
 > [!TIP]
-> **v2.12 支持 Claude 5.6，并检查是不是拿 5.5 冒充 5.6：** 身份表加入 Claude Opus 5.6、Claude Sonnet 5.6 和 GPT-6.2 Cyber。5.5 和 5.6 知道的事情大部分相同，原来的知识自检分不开；现在 `ccfp verify` / `ccfp probe` 会单独看几件“5.6 知道、5.5 基本不知道”的事（2025 年图灵奖、2026 年阿贝尔奖等），一件都答不出就提示“更像上一代”。已用真实的 5.5 和 5.6 核对过；Sonnet 用英文测时分不开，请用中文测。[看详情 →](#怎么区分-claude-56-和-55)
+> **v2.13 有变化时推送到群里：** 用 `ccfp watch` 或定时任务盯着中转站时，端点换了模型、开始报错或分数掉到线下，会自动发消息到飞书、钉钉、企业微信、Slack 或 Discord 群。配置里加一行就行，同一个问题只说一次。[怎么配 →](#有变化时推送到群里)
 
 **你是不是经常感觉 AI 模型"降智"了？怀疑实际使用的模型被偷偷替换，并非服务商所宣称的那个？**
 
@@ -37,7 +37,7 @@ CCFingerprint 是一个 AI 模型身份指纹识别工具。它让模型作答�
 - **三种测法**：在 14 款 AI 助手里输入 `/fingerprint`；用 `ccfp probe` 直接测 API 中转站；用 `ccfp iq` 专测降智（每次按随机种子现场出题，背不了题）。
 - **看接口本身的信号**：返回的 `model` 字段、输入 token 数、`<think>` 标签、响应 id、推理 token 数。换模型、轮换路由、注入隐藏提示词都会在这里留下痕迹。
 - **和官方基准比**：先用官方 API 跑一次存成基准，再拿中转来比：是不是同一个分词器、有没有固定多出的 token，一比就知道。
-- **长期盯着**：`ccfp run` / `ccfp watch` 一次测多个端点并定时重复，和上次相比出现变化就报警，可以接 cron 和 CI。
+- **长期盯着**：`ccfp run` / `ccfp watch` 一次测多个端点并定时重复，和上次相比出现变化就推送到飞书、钉钉、企业微信、Slack 或 Discord 群，也可以接 cron 和 CI。
 - **抓得住官方自己的慢性降智**：`ccfp baseline` 录一个固定锚点，长期和它比；社区共享基准帮你分清是官方变了，还是自己的线路有问题。
 - **报告能直接转发**：Markdown、独立 HTML（浅色 / 深色）、JSON；退出码适合 CI。
 
@@ -346,6 +346,53 @@ ccfp history ccfp-runs/history.jsonl --html history.html
 - 缺 key 的端点会跳过并在汇总里列出，其余照常检测（最后退出码为 1）。
 - 不想让 `watch` 一直挂着，可以用系统的定时任务（cron / 任务计划程序）跑 `ccfp run --config ccfp.config.json --fail-on-drift`。单个端点也行：`ccfp probe … --history history.jsonl --fail-on-drift`。
 
+### 有变化时推送到群里
+
+在群里加一个自定义机器人，把它给的 webhook 地址放进环境变量，再在 `ccfp.config.json` 里写上变量名：
+
+```json
+"notify": { "url_env": "CCFP_WEBHOOK", "secret_env": "CCFP_WEBHOOK_SECRET" }
+```
+
+```bash
+ccfp notify --config ccfp.config.json                 # 先发一条测试消息
+ccfp watch --config ccfp.config.json --every 6h       # 之后有变化就会推送
+```
+
+收到的消息是这样的：
+
+```text
+[ccfp] 3 个端点里有 2 个需要看一下 · 2026-12-27 20:31
+
+relay-a（71/100 存疑）
+- [强] canary 输入 token 数 40 → 52：同样的请求换了分词器或注入的系统提示词，后端变了
+- [强] 接口返回了新的 model 字段 claude-sonnet-5-6（上次 claude-opus-5-6）
+- [强] 结论 可信 → 存疑
+- 可信度 92 → 71
+
+relay-b（失败）
+- 检测失败：HTTP 401: invalid api key
+
+其它端点：
+- official: 96/100 可信
+
+详情见 ccfp-runs/summary.md
+```
+
+| 服务 | 在哪里拿地址 | 说明 |
+|------|--------------|------|
+| 飞书 / Lark | 群设置 → 群机器人 → 自定义机器人 | 安全设置选“签名校验”时填 `secret_env`；选“自定义关键词”时把关键词设成 `ccfp` |
+| 钉钉 | 群设置 → 机器人 → 自定义 | 安全设置选“加签”时填 `secret_env`；选“自定义关键词”时把关键词设成 `ccfp` |
+| 企业微信 | 群设置 → 消息推送（群机器人） | 单条最多 2048 字节，超出会截断 |
+| Slack | Incoming Webhooks | |
+| Discord | 频道设置 → 整合 → Webhook | 单条最多 2000 字，超出会截断 |
+| 其它（n8n、自己的服务等） | 任意 https 地址，内网可以用 http | 发 JSON：`text`、`events`、`endpoints` |
+
+- **什么时候发**：和上次相比有变化（见下表）、开始检测失败、可信度低于 `fail_under`、锚点结论变了。检测失败、分数过低和锚点结论只在开始和恢复时各说一次，不会每轮重复。想每轮都收到一条，加 `"on": "always"`。
+- **不会漏**：没发出去的消息会和下一条一起补发，`ccfp run` 的退出码为 1。
+- **地址等于密码**：谁拿到 webhook 地址都能往群里发消息，所以配置文件里只写环境变量名，直接写地址会报错。消息里没有 key、接口地址和本机路径。
+- 要发到几个群，`notify` 写成数组；临时不想推送，加 `--no-notify`。服务一般按地址自动识别，走自己的转发地址时用 `"type"` 指定（`feishu`、`dingtalk`、`wecom`、`slack`、`discord`、`json`）。
+
 **和同一端点上一次检测相比，哪些算"变化"：**
 
 | 变化 | 强弱 |
@@ -380,6 +427,7 @@ ccfp probe --base-url "$RELAY_URL" --model claude-sonnet-5-6 --quick --json --fa
 | `ccfp compare <reports...>` | 多个报告并排对比 |
 | `ccfp run --config <file>` | 按配置文件检测所有端点、并排对比、记录历史 |
 | `ccfp watch --config <file> --every <间隔>` | 定时重复 `run`（`30m`、`6h`、`1d`） |
+| `ccfp notify --config <file>` | 给配置里的每个群发一条测试消息 |
 | `ccfp history [file]` | 查看历史和每次之间的变化 |
 | `ccfp iq --base-url <url> --model <id>` | 降智检测（选项见 `ccfp iq --help` 和上文） |
 | `ccfp iq --sheet` / `--grade <reply>` | 网页版降智自测：生成题单 / 给回复评分 |
@@ -415,7 +463,8 @@ ccfp probe --base-url "$RELAY_URL" --model claude-sonnet-5-6 --quick --json --fa
 | `--crosscheck` | probe | 在结尾打印交叉判断文本 | 不打印 |
 | `--history <file>` | probe, run, watch | JSONL 历史文件，并检查与上次相比的变化 | run: `<out_dir>/history.jsonl` |
 | `--fail-on-drift` | probe, run, watch, history | 与上次相比有变化时退出码为 2 | 关 |
-| `--config <file>` | run, watch | 端点配置文件（JSON） | - |
+| `--config <file>` | run, watch, notify | 端点配置文件（JSON） | - |
+| `--no-notify` | run, watch | 这次不推送 | 有 `notify` 就推送 |
 | `--out-dir <dir>` | run, watch | 报告输出目录 | ccfp-runs |
 | `--every <间隔>` / `--times <n>` | watch | 每轮间隔 / 跑 n 轮后停止 | - / 一直运行 |
 | `--last <n>` | history | 每个端点显示的行数 | 20 |
@@ -446,13 +495,23 @@ Skill 文件设置了 `disable-model-invocation: true`，只有你主动调用�
 
 ## 🆕 更新日志
 
-### v2.12
+### v2.13
+
+- **有变化时推送到群里**：飞书、钉钉、企业微信、Slack、Discord，或任意 webhook。见[有变化时推送到群里](#有变化时推送到群里)。
+- `ccfp notify` 发测试消息；`--no-notify` 临时不推送。
+- 消息格式按各家文档写，并用无效地址请求过真实服务，都返回了各自的“地址无效”错误。没有用真实的群测过送达和签名，有问题请提 issue。
+- 身份表加入 Kimi K3.2（2026-12-22 发布 Kimi K3.2 Flash），以前会认成 Kimi K3。数据集版本不变，历史和基准可以接着用。
+
+<details>
+<summary><b>v2.12：Claude 5.6，检查是不是拿 5.5 冒充 5.6</b></summary>
 
 - **Claude 5.6**：身份表加入 Claude Opus 5.6、Claude Sonnet 5.6（2026-12-21 发布，知识截止 2026-10，100 万上下文）和 GPT-6.2 Cyber（2026-12-21，只对获批机构开放）。
 - **相邻版本辨别**：请求 5.6 时检查后端是不是更像 5.5，见 [怎么区分 Claude 5.6 和 5.5](#怎么区分-claude-56-和-55)。结论写在鉴定报告里，`--json` 里是 `version_check`。
 - **新增 5 道知识题**：2025 年图灵奖、2026 年阿贝尔奖（快速模式也有）、DeepSeek V4 发布时间、2026 年 NBA 总冠军、2026 年世界杯决赛。完整版现在 40 个请求，`--quick` 19 个。
 - `ccfp models <模型 ID>` 会显示这个型号能和哪个上一代区分、有几道题。
 - 数据集 2.12.0：旧数据集的 `--baseline` 报告和历史里的 canary 比较，要用新版本各跑一次后才恢复；`/fingerprint` 用户请重新运行 `ccfp init`。`ccfp baseline` 的锚点不受影响。
+
+</details>
 
 <details>
 <summary><b>v2.11：官方和中转对照、官方版本变更记录</b></summary>

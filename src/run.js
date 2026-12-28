@@ -8,6 +8,7 @@ import { appendHistory, historyRecord, vendorChangeLines } from './history.js';
 import { historyChangeHint } from './vendor-changes.js';
 import { renderHtml } from './html.js';
 import { runIq, scoreIq, renderIq, iqJson, iqHistoryRecord, appendIqHistory, randomSeed, IQ_LEVELS, requestExtras } from './iq.js';
+import { parseNotify, notifyRound } from './notify.js';
 import { BASELINE_DIR, badgeOf, LABEL as ANCHOR_LABEL, checkAndRecord, checkJson, currentAnchor, lineFile, loadLine, renderCheck, validName } from './baseline.js';
 
 // `ccfp run --config ccfp.config.json`: probe several endpoints in one go (optionally against an
@@ -38,6 +39,8 @@ export function loadConfig(raw) {
     const bad = Object.keys(obj || {}).find((k) => SECRET_KEYS.test(k));
     if (bad) return { error: `config ${where}: "${bad}" — never put API keys in the config file; name the environment variable with "apiKeyEnv" instead` };
   }
+  const notify = parseNotify(cfg.notify);
+  if (notify.error) return { error: notify.error };
   const shared = Object.fromEntries(SHARED.filter((k) => cfg[k] !== undefined).map((k) => [k, cfg[k]]));
   const names = new Set();
   const endpoints = [];
@@ -74,7 +77,8 @@ export function loadConfig(raw) {
     baselineDir: cfg.baselineDir || BASELINE_DIR,
     html: cfg.html !== false,
     failUnder: cfg.failUnder,
-    failOnDrift: !!cfg.failOnDrift
+    failOnDrift: !!cfg.failOnDrift,
+    notify: notify.sinks
   };
   return { settings, endpoints };
 }
@@ -280,7 +284,7 @@ function resultJson(r) {
 
 // ---------- CLI ----------
 
-function readConfig(file, lang) {
+export function readConfig(file, lang) {
   const en = lang === 'en';
   if (!file || !fs.existsSync(file)) {
     console.error(en ? `Error: config file not found "${file}". See "ccfp run --help" and the README for the format.` : `错误: 找不到配置文件 "${file}"，格式见 README。`);
@@ -314,6 +318,7 @@ export async function run(options, { watch = false } = {}) {
   };
 
   let last = null;
+  let undelivered = 0;
   for (let round = 1; round <= times; round++) {
     if (watch) console.error(`\n[${new Date().toISOString()}] ${en ? 'round' : '第'} ${round}${en ? '' : ' 轮'}`);
     const r = await runOnce(raw, { configDir, overrides, log: (m) => console.error(m) });
@@ -327,11 +332,14 @@ export async function run(options, { watch = false } = {}) {
     }
     if (options.json) console.log(JSON.stringify(resultJson(r), null, 2));
     else if (r.summary) console.log('\n' + r.summary);
+    if (options.notify !== false && r.settings.notify.length) {
+      undelivered = (await notifyRound(r, r.settings.notify, { lang, log: (m) => console.error(m) })).failed;
+    }
     console.error(en ? `Reports, summary and history are in ${r.outDir}` : `报告、汇总和历史记录在 ${r.outDir}`);
     last = r;
     if (round < times) await new Promise((res) => setTimeout(res, every));
   }
-  if (last.errors) process.exitCode = 1;
+  if (last.errors || undelivered) process.exitCode = 1;
   if (last.belowThreshold || (last.settings.failOnDrift && last.drifted)) process.exitCode = 2;
   return last;
 }

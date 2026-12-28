@@ -6,6 +6,7 @@ import { verify } from '../src/verify.js';
 import { probe } from '../src/probe.js';
 import { compare } from '../src/compare.js';
 import { run } from '../src/run.js';
+import { notifyTest } from '../src/notify.js';
 import { history } from '../src/history.js';
 import { iq } from '../src/iq.js';
 import { models } from '../src/models.js';
@@ -234,7 +235,8 @@ const runOptions = (cmd) => cmd
   .option('--history <file>', 'History file (default <out-dir>/history.jsonl)')
   .option('--json', 'Print JSON instead of Markdown', false)
   .option('--fail-under <score>', 'Exit with code 2 if any endpoint scores below this')
-  .option('--fail-on-drift', 'Exit with code 2 if any endpoint changed since its previous run', false);
+  .option('--fail-on-drift', 'Exit with code 2 if any endpoint changed since its previous run', false)
+  .option('--no-notify', 'Do not send the messages set up under "notify" in the config / 这次不推送');
 
 runOptions(program
   .command('run')
@@ -250,6 +252,15 @@ runOptions(program
   .option('--times <n>', 'Stop after n rounds (default: run until stopped)')
   .action(async (options) => {
     await run(options, { watch: true });
+  });
+
+program
+  .command('notify')
+  .description('Send a test message to every group set up under "notify" in the config / 给配置里的每个群发一条测试消息')
+  .requiredOption('--config <file>', 'The ccfp run / watch config file / 端点配置文件 (JSON)')
+  .option('--lang <language>', 'Language (zh, en); overrides the config')
+  .action(async (options) => {
+    await notifyTest(options);
   });
 
 program

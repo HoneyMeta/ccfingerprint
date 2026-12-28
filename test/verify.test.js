@@ -145,7 +145,7 @@ describe('identities', () => {
       ['gemini-3.8-flash', 'Gemini 3.8'], ['gemini-3.7-pro', 'Gemini 3.7'], ['gemini-3.5-flash', 'Gemini 3.5+'], ['gemini-3-pro', 'Gemini 3'],
       ['grok-4.7', 'Grok 4.7'], ['grok-4.5', 'Grok 4.5+'], ['deepseek-v4.1', 'DeepSeek V4.1'], ['deepseek-flash', 'DeepSeek V4.1'],
       ['deepseek-v4', 'DeepSeek V4'], ['qwen4-35b-a3b', 'Qwen4-35B-A3B'], ['qwen4-max', 'Qwen 4'], ['qwen3.8-max', 'Qwen 3.8'],
-      ['qwen3.6-plus', 'Qwen 3.6+'], ['kimi-k3.1-pro', 'Kimi K3.1'], ['kimi-k3', 'Kimi K3'], ['glm-5.4', 'GLM-5.4'], ['glm-5.3', 'GLM-5.3'],
+      ['qwen3.6-plus', 'Qwen 3.6+'], ['kimi-k3.2-flash', 'Kimi K3.2'], ['kimi-k3.1-pro', 'Kimi K3.1'], ['kimi-k3', 'Kimi K3'], ['glm-5.4', 'GLM-5.4'], ['glm-5.3', 'GLM-5.3'],
       ['glm-5.2', 'GLM-5.2'], ['glm-5', 'GLM-5'], ['MiniMax-M4', 'MiniMax M4'], ['MiniMax-M3.1', 'MiniMax M3.1'], ['MiniMax-M3', 'MiniMax M3'],
       ['mistral-5-flash', 'Mistral 5 Flash'], ['mistral-5-nano', 'Mistral 5 Nano'], ['mistral-large-4', 'Mistral Large 4'],
       ['muse-glimmer-1.5', 'Muse Glimmer 1.5'], ['claude-opus-5-6', 'Claude Opus 5.6'], ['claude-sonnet-5-6', 'Claude Sonnet 5.6'],

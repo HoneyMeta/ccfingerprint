@@ -273,6 +273,7 @@
     { "pattern": "qwen[\\s._-]*4(?![\\d.]*[\\s_-]*b\\b)(?!\\d)", "label": "Qwen 4", "released": "2026-11" },
     { "pattern": "qwen[\\s._-]*3[\\s._-]*8", "label": "Qwen 3.8", "released": "2026-08" },
     { "pattern": "qwen[\\s._-]*3[\\s._-]*[6-9]", "label": "Qwen 3.6+", "released": "2026-04" },
+    { "pattern": "kimi[\\s._-]*k3[\\s._-]*2", "label": "Kimi K3.2", "released": "2026-12" },
     { "pattern": "kimi[\\s._-]*k3[\\s._-]*1", "label": "Kimi K3.1", "released": "2026-10" },
     { "pattern": "kimi[\\s._-]*k3", "label": "Kimi K3", "released": "2026-07" },
     { "pattern": "glm[\\s._-]*5[\\s._-]*4", "label": "GLM-5.4", "released": "2026-11" },
