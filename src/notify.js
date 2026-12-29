@@ -134,8 +134,10 @@ const stamp = (at) => {
 };
 
 // Plain text on purpose: it reads the same in every chat app. "ccfp" is always in it (DingTalk / Feishu keyword setting).
-export function roundText({ events, results, at, outDir, lang = 'zh', late = [] }) {
+// `lineOf` words one endpoint in the "Others" list, `details` names the file to look at (other checks have their own).
+export function roundText({ events, results, at, outDir, lang = 'zh', late = [], lineOf, details = 'summary.md' }) {
   const en = lang === 'en';
+  const score = lineOf || ((r) => `${r.verdict.confidence}/100 ${VERDICT[en ? 'en' : 'zh'][r.verdict.level] || r.verdict.level}`);
   const probed = results.filter((r) => !r.error).length;
   const title = events.length
     ? (en ? `[ccfp] ${events.length} of ${results.length} endpoints need a look` : `[ccfp] ${results.length} 个端点里有 ${events.length} 个需要看一下`)
@@ -145,10 +147,10 @@ export function roundText({ events, results, at, outDir, lang = 'zh', late = [] 
   const rest = results.filter((r) => !events.some((e) => e.name === r.name));
   if (rest.length) {
     out.push('', en ? 'Others:' : '其它端点：');
-    for (const r of rest) out.push(`- ${clean(r.name, 80)}: ${r.error ? (en ? 'still failing' : '仍然检测失败') : `${r.verdict.confidence}/100 ${VERDICT[en ? 'en' : 'zh'][r.verdict.level] || r.verdict.level}`}`);
+    for (const r of rest) out.push(`- ${clean(r.name, 80)}: ${r.error ? (en ? 'still failing' : '仍然检测失败') : score(r, lang)}`);
   }
   if (late.length) out.push('', en ? 'Not delivered earlier:' : '之前没发出去的：', ...late.map((l) => `- ${l}`));
-  if (outDir) out.push('', en ? `Details: ${path.basename(outDir)}/summary.md` : `详情见 ${path.basename(outDir)}/summary.md`);
+  if (outDir) out.push('', en ? `Details: ${path.basename(outDir)}/${details}` : `详情见 ${path.basename(outDir)}/${details}`);
   return out.join('\n');
 }
 
@@ -245,28 +247,35 @@ function readState(file) {
 
 const LATE_MAX = 30;
 
+// How `ccfp run` / `watch` words a round; `ccfp identify` brings its own.
+const PROBE = {
+  file: 'notify-state.json',
+  events: roundEvents,
+  endpoint: (r) => ({ confidence: r.verdict.confidence, level: r.verdict.level })
+};
+
 // Tell every sink about one round. Each sink keeps its own memory in <out_dir>/notify-state.json: a message that could
 // not be delivered is not forgotten but sent along with the next one.
-export async function notifyRound(round, sinks, { env = process.env, fetchImpl, log = () => {}, lang = 'zh', wait } = {}) {
+export async function notifyRound(round, sinks, { env = process.env, fetchImpl, log = () => {}, lang = 'zh', wait, about = PROBE } = {}) {
   const en = lang === 'en';
-  const file = path.join(round.outDir, 'notify-state.json');
+  const file = path.join(round.outDir, about.file);
   const state = readState(file);
   let failed = 0;
   let sent = 0;
   for (const sink of sinks) {
     const mem = state[sink.urlEnv] || {};
     const late = Array.isArray(mem.undelivered) ? mem.undelivered : [];
-    const { events, next } = roundEvents(round.results, mem.endpoints || {}, { lang, failUnder: round.settings.failUnder });
+    const { events, next } = about.events(round.results, mem.endpoints || {}, { lang, failUnder: round.settings.failUnder });
     let undelivered = late;
     if (events.length || late.length || sink.on === 'always') {
       let error;
       try {
-        const text = roundText({ events, results: round.results, at: round.at, outDir: round.outDir, lang, late });
+        const text = roundText({ events, results: round.results, at: round.at, outDir: round.outDir, lang, late, lineOf: about.lineOf, details: about.details });
         const data = {
           at: round.at,
           changed: events.length > 0,
           events: events.map(({ name, kind, lines }) => ({ name, kind, messages: lines })),
-          endpoints: round.results.map((r) => (r.error ? { name: r.name, error: clean(r.error) } : { name: r.name, confidence: r.verdict.confidence, level: r.verdict.level }))
+          endpoints: round.results.map((r) => (r.error ? { name: r.name, error: clean(r.error) } : { name: r.name, ...about.endpoint(r) }))
         };
         error = await send(resolveSink(sink, env), text, { fetchImpl, data, wait });
       } catch (e) {

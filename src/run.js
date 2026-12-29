@@ -16,11 +16,11 @@ import { BASELINE_DIR, badgeOf, LABEL as ANCHOR_LABEL, checkAndRecord, checkJson
 // append to a history file and flag endpoints that changed since the previous run.
 // `ccfp watch` is the same thing on a timer.
 
-const SHARED = ['lang', 'quick', 'runs', 'canary', 'concurrency', 'timeout', 'maxTokens', 'temperature', 'api', 'apiKeyEnv', 'model', 'baseUrl', 'baseline', 'iq', 'audio', 'anchor'];
+const SHARED = ['lang', 'quick', 'runs', 'canary', 'concurrency', 'timeout', 'maxTokens', 'temperature', 'api', 'apiKeyEnv', 'model', 'baseUrl', 'baseline', 'iq', 'audio', 'anchor', 'identify', 'expect', 'reasoningEffort'];
 const SECRET_KEYS = /^(api[-_]?key|key|token|authorization|secret)$/i;
 
 const camel = (k) => k.replace(/[-_]([a-z])/g, (_, c) => c.toUpperCase());
-function normalizeKeys(obj) {
+export function normalizeKeys(obj) {
   const out = {};
   for (const [k, v] of Object.entries(obj || {})) out[camel(k)] = v;
   return out;
@@ -28,6 +28,15 @@ function normalizeKeys(obj) {
 
 export function slug(s) {
   return String(s || 'endpoint').toLowerCase().replace(/[^a-z0-9._-]+/g, '-').replace(/^-+|-+$/g, '') || 'endpoint';
+}
+
+export function endpointName(ep, i) {
+  if (ep.name) return ep.name;
+  try {
+    return `${new URL(ep.baseUrl).host}-${ep.model}`;
+  } catch {
+    return `endpoint-${i + 1}`;
+  }
 }
 
 // Returns { error } or { settings, endpoints } with every endpoint fully resolved.
@@ -46,13 +55,7 @@ export function loadConfig(raw) {
   const endpoints = [];
   for (const [i, e] of list.entries()) {
     const ep = { ...shared, ...normalizeKeys(e) };
-    ep.name = ep.name || (() => {
-      try {
-        return `${new URL(ep.baseUrl).host}-${ep.model}`;
-      } catch {
-        return `endpoint-${i + 1}`;
-      }
-    })();
+    ep.name = endpointName(ep, i);
     if (names.has(ep.name)) return { error: `config: duplicate endpoint name "${ep.name}"` };
     names.add(ep.name);
     if (!ep.baseUrl || !ep.model) return { error: `config endpoints[${i}] (${ep.name}): "baseUrl" and "model" are required` };
@@ -80,7 +83,7 @@ export function loadConfig(raw) {
     failOnDrift: !!cfg.failOnDrift,
     notify: notify.sinks
   };
-  return { settings, endpoints };
+  return { settings, endpoints, order: [...names] }; // order: as written in the file
 }
 
 export async function runOnce(raw, { configDir = '.', env = process.env, fetchImpl, log = () => {}, overrides = {}, changes } = {}) {

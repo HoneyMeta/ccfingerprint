@@ -10,6 +10,8 @@ import { notifyTest } from '../src/notify.js';
 import { history } from '../src/history.js';
 import { iq } from '../src/iq.js';
 import { models } from '../src/models.js';
+import { identify } from '../src/identify-cli.js';
+import { ui } from '../src/ui.js';
 import { baselinePin, baselineCheck, baselineShow } from '../src/baseline.js';
 import { communitySubmit, communityCompare } from '../src/community-client.js';
 import { readFileSync } from 'fs';
@@ -80,6 +82,55 @@ verdictOptions(program
   .option('--crosscheck', 'Also print the text for a cross-check by another model (always in the record) / 同时打印交叉判断文本', false), 'ccfp-verdict.md')
   .action(async (options) => {
     await probe(options);
+  });
+
+program
+  .command('identify')
+  .description('Which model is behind this endpoint? Compare its number habits with a library of known models, 3 requests per round / 用数字指纹认出后台是哪个模型')
+  .option('--base-url <url>', 'Endpoint base URL, e.g. https://relay.example.com/v1')
+  .option('--model <id>', 'Model ID to request (with --grade: the model you picked in the chat app) / 请求的型号')
+  .option('--expect <id>', 'The model you ordered, when the endpoint uses a name of its own / 接口用自己的名字时，写实际购买的型号')
+  .option('--api <protocol>', 'openai (/v1/chat/completions), responses (/v1/responses), anthropic (/v1/messages) or gemini (native generateContent)', 'openai')
+  .option('--api-key-env <name>', 'Environment variable holding the API key (fallback: OPENAI_API_KEY / ANTHROPIC_API_KEY / GEMINI_API_KEY)', 'CCFP_API_KEY')
+  .option('--rounds <n>', 'At most n rounds of 3 requests (1-3). Stops after the first round that fits the model / 最多几轮，对得上就只测一轮', '3')
+  .option('--reasoning-effort <level>', 'Reasoning effort to send, e.g. low / 推理强度')
+  .option('--concurrency <n>', 'Parallel requests (1-3)', '3')
+  .option('--max-tokens <n>', 'max_tokens per request (anthropic default 8192; others: not sent)')
+  .option('--timeout <seconds>', 'Longest silence within a request', '300')
+  .option('--no-stream', 'Ask for plain replies instead of a stream / 不用流式')
+  .option('--anyway', 'Also check a model that is not in the library / 型号不在参考库里也照测', false)
+  .option('--config <file>', 'Check every endpoint in this ccfp run / watch config file / 检测配置文件里的所有端点')
+  .option('--every <interval>', 'With --config: repeat every 1h, 6h, 1d … and tell the groups under "notify" / 定时重复')
+  .option('--times <n>', 'With --every: stop after n rounds')
+  .option('--out-dir <dir>', 'With --config: where history and details go (default from config, else ccfp-runs)')
+  .option('--no-notify', 'Do not send the messages set up under "notify" in the config / 这次不推送')
+  .option('--sheet [file]', 'Write three prompts to paste into a chat app without an API / 生成贴到聊天网页用的题单')
+  .option('--grade <file>', 'Score a sheet with the replies pasted in / 给贴好回复的题单打分')
+  .option('--from <report>', 'Score a saved raw report again with the current library / 用当前参考库重新打分')
+  .option('--list', 'List the models in the library / 列出参考库里的模型', false)
+  .option('--library <source>', 'URL or folder of the library (default: Dubias, downloaded once and checked daily) / 参考库来源')
+  .option('--report <path>', 'Where to save the raw report / 原始报告保存位置', 'ccfp-identify.json')
+  .option('--output <path>', 'Markdown output file', 'ccfp-identify.md')
+  .option('--html <path>', 'Also save a shareable HTML report / 另存 HTML 报告')
+  .option('--history <file>', 'Append a summary line to this JSONL file / 追加到历史文件')
+  .option('--force', 'With --sheet: overwrite the file', false)
+  .option('--fail-on-mismatch', 'Exit with code 2 if it is probably another model / 疑似换模型时退出码为 2', false)
+  .option('--lang <language>', 'Language (zh, en), default zh; --config and --from use the file\'s language')
+  .option('--json', 'Print JSON instead of Markdown', false)
+  .action(async (options) => {
+    await identify(options);
+  });
+
+program
+  .command('ui')
+  .description('Open a local web page: overview, manual check, scheduled checks, history / 打开本地网页：总览、手动检测、自动巡检、检测历史')
+  .option('--config <file>', 'Config file with the endpoints; created when you add the first one / 端点配置文件', 'ccfp.config.json')
+  .option('--port <n>', 'Port on this computer', '7321')
+  .option('--no-open', 'Do not open the browser / 不自动打开浏览器')
+  .option('--library <source>', 'URL or folder of the library / 参考库来源')
+  .option('--lang <language>', 'Language of the page (zh, en); it has a switch too', 'zh')
+  .action(async (options) => {
+    await ui(options);
   });
 
 program

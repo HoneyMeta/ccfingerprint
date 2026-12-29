@@ -16,12 +16,12 @@
 
 **中文** · [English](README_EN.md) · 🌐 [详细介绍](https://honeymeta.com/ccfingerprint) · [Gitee 镜像](https://gitee.com/honeymeta/ccfingerprint)
 
-[安装](#-安装) · [工作原理](#-工作原理) · [检测中转站](#-直接检测-api-中转站ccfp-probe) · [降智检测](#-降智检测ccfp-iq) · [长期锚点](#-长期锚点对比ccfp-baseline) · [社区基准](#-社区共享基准可选) · [批量监控](#-批量检测与长期监控ccfp-run--ccfp-watch) · [更新日志](#-更新日志)
+[安装](#-安装) · [工作原理](#-工作原理) · [认模型](#-后台到底是哪个模型ccfp-identify--ccfp-ui) · [检测中转站](#-直接检测-api-中转站ccfp-probe) · [降智检测](#-降智检测ccfp-iq) · [长期锚点](#-长期锚点对比ccfp-baseline) · [社区基准](#-社区共享基准可选) · [批量监控](#-批量检测与长期监控ccfp-run--ccfp-watch) · [更新日志](#-更新日志)
 
 </div>
 
 > [!TIP]
-> **v2.13 有变化时推送到群里：** 用 `ccfp watch` 或定时任务盯着中转站时，端点换了模型、开始报错或分数掉到线下，会自动发消息到飞书、钉钉、企业微信、Slack 或 Discord 群。配置里加一行就行，同一个问题只说一次。[怎么配 →](#有变化时推送到群里)
+> **v2.14 认出后台是哪个模型，还有网页界面：** `ccfp identify` 让模型写三组数字，从它的习惯认出最像 90 个模型里的哪一个；`ccfp ui` 打开本地网页，点一下就能测，也能定时巡检、看历史。[怎么用 →](#-后台到底是哪个模型ccfp-identify--ccfp-ui)
 
 **你是不是经常感觉 AI 模型"降智"了？怀疑实际使用的模型被偷偷替换，并非服务商所宣称的那个？**
 
@@ -34,7 +34,8 @@ CCFingerprint 是一个 AI 模型身份指纹识别工具。它让模型作答�
 ## ✨ 亮点
 
 - **不信自报家门**：模型自称是谁只做记录。结论看它真正知道什么、能做对什么；评分全在本地脚本里完成，答案键从不发给模型。
-- **三种测法**：在 14 款 AI 助手里输入 `/fingerprint`；用 `ccfp probe` 直接测 API 中转站；用 `ccfp iq` 专测降智（每次按随机种子现场出题，背不了题）。
+- **四种测法**：在 14 款 AI 助手里输入 `/fingerprint`；用 `ccfp identify` 认出后台最像哪个模型；用 `ccfp probe` 直接测 API 中转站；用 `ccfp iq` 专测降智（每次按随机种子现场出题，背不了题）。
+- **有网页界面**：`ccfp ui` 在本机打开，总览、手动检测、自动巡检、检测历史都在里面，不用记命令。
 - **看接口本身的信号**：返回的 `model` 字段、输入 token 数、`<think>` 标签、响应 id、推理 token 数。换模型、轮换路由、注入隐藏提示词都会在这里留下痕迹。
 - **和官方基准比**：先用官方 API 跑一次存成基准，再拿中转来比：是不是同一个分词器、有没有固定多出的 token，一比就知道。
 - **长期盯着**：`ccfp run` / `ccfp watch` 一次测多个端点并定时重复，和上次相比出现变化就推送到飞书、钉钉、企业微信、Slack 或 Discord 群，也可以接 cron 和 CI。
@@ -125,6 +126,63 @@ AI 会按下面的「给 AI 的安装步骤」自动完成安装。国内连 Git
 `ccfp verify` 离线读取报告，按内置答案键确定性打分，推断真实知识截止、计算能力通过率，核对"自称身份"与"表现出的知识"是否一致，最后给出 0–100 可信度评分与结论（可信 / 存疑 / 不可信）。**整个评分过程不经过被测模型。**
 
 `ccfp probe` 生成的报告还带有每个请求的接口元数据（返回的 `model`、输入/输出 token 数、响应 id、耗时、是否有 `<think>`），`verify` 会额外检查上面"接口信号"表里的各项。多轮报告按最差一轮打分。
+
+## 🔎 后台到底是哪个模型（`ccfp identify` / `ccfp ui`）
+
+让模型“凭感觉”写三组 1 到 355 的整数，每组 300 个左右。每个模型爱写哪些数、按什么顺序写，都有自己的习惯，和参考库里 90 个模型一比，就知道最像谁。一次检测通常 3 个请求。
+
+```bash
+export CCFP_API_KEY="sk-..."          # PowerShell: $env:CCFP_API_KEY = "sk-..."
+ccfp identify --base-url https://relay.example.com/v1 --model gpt-6.3-astra
+ccfp ui                               # 或者打开本地网页，在网页里测
+```
+
+<p align="center">
+  <img src="docs/assets/ui-check-zh.webp" alt="检测结果：结论、候选排名、接口信号、每一轮的数字条纹" width="80%" />
+</p>
+
+| 结论 | 意思 |
+|------|------|
+| 一致 | 数字习惯和你买的型号对得上 |
+| 版本分不清 | 是这个型号，或者和它几乎一样的另一个版本（如同一型号的两个日期版） |
+| 疑似换了模型 | 至少两轮都指向同一个别的模型；或者一轮指向它，而且接口返回的 `model` 自己也这么写 |
+| 认不出 | 几轮对不上，或者没有哪个模型的把握到 75% |
+| 测不了 | 你买的型号不在参考库里，不发请求。`--anyway` 可以照测，只告诉你最像谁 |
+
+- **先复测再下结论**：第一轮对得上就结束；对不上会换一批题再测，最多 3 轮。
+- **顺便查接口**：同样这几个请求里返回的 `model`、响应编号、`<think>` 标签、多出来的输入 Token 也会看，和指纹一起列为“双证据”。
+- **`--model` 和 `--expect`**：接口用自己的名字（比如 `vip-1`）时，用 `--expect gpt-6.3-astra` 写上你实际买的型号。
+- **没有 API 的网页和订阅账号**：`ccfp identify --sheet` 生成三段提示词，贴到聊天网页，把回复粘回文件，再运行 `ccfp identify --grade ccfp-identify-sheet.md --model <你选的型号>`。`ccfp ui` 里也能直接贴。
+- **一次测多个、定时测**：`ccfp identify --config ccfp.config.json --every 6h`，和 `ccfp run` 用同一个[配置文件](#-批量检测与长期监控ccfp-run--ccfp-watch)和同一套[群推送](#有变化时推送到群里)。端点里写 `"identify": false` 可以跳过。
+
+### 网页界面（`ccfp ui`）
+
+<p align="center">
+  <img src="docs/assets/ui-overview-zh.webp" alt="ccfp ui 总览：每个端点的结论、最像的模型、数字条纹和最近几次结果" width="100%" />
+</p>
+<p align="center"><sub>截图是演示：线路名是虚构的，由本地假中转回放 Dubias 公开的真实模型回复。</sub></p>
+
+四个页面：总览、手动检测（用接口测，或贴回复）、自动巡检、检测历史。中英文、深浅色都有。
+
+- 只有这台电脑能打开：只监听 `127.0.0.1`，而且要用启动时给出的带口令的地址。
+- 网页里临时填的 key 只留在内存里，不写文件，关掉就没了；配置文件里只写环境变量名。
+- 自动巡检要一直开着终端窗口。放在服务器上长期跑，用上面的 `--every` 命令。
+
+### 准不准
+
+2026-12-28 用 Dubias 公开的真实回复重放测的，90 个型号，每个 2 组，每次最多两轮；没有拿付费接口实测。
+
+| 后台实际是 | 结果 |
+|------|------|
+| 就是你买的型号（180 次） | 175 次“一致”或“版本分不清”，5 次“认不出”，没有误报换模型 |
+| 库里的另一个型号（16,016 种组合） | 92% 报“疑似换了模型”，8% 不下结论，8 次被当成“一致” |
+
+- **只在参考库里比**。后台是库里没有的模型时，报出来的名字是错的，个别还会被当成“一致”。库里有谁：`ccfp identify --list`。
+- **指纹不是证据**。推理强度、中转自带的系统提示词都会影响结果。报“疑似换了模型”时，用同样的设置测一次官方接口：官方正常、中转不正常，才说明问题在中转。
+- **费用**：一次检测一般 4,000 个左右的输出 Token，推理模型可能上万；要测到第 3 轮就是三倍。
+- `identify` 看“像谁”，`probe` 看“懂不懂它该懂的”，`iq` 看“有没有变笨”。拿不准时换一个再测。
+
+参考库和打分方法来自 [Dubias](https://github.com/Ikaleio/dubias)（MIT），通过它的 SDK 使用。第一次会下载约 7.5 MB 的参考库，之后每天检查一次更新；除此之外，请求只发给你填的接口，不上传任何结果。
 
 ## 🔌 直接检测 API 中转站（`ccfp probe`）
 
@@ -415,7 +473,7 @@ ccfp verify ccfp-report.json --json --fail-under 75
 ccfp probe --base-url "$RELAY_URL" --model claude-sonnet-5-6 --quick --json --fail-under 75
 ```
 
-退出码：`0` 正常；`1` 参数或文件错误；`2` 可信度低于 `--fail-under`，或加了 `--fail-on-drift` 且与上次相比有变化。`--json` 把结论（等级、分数、疑点、接口信号）以 JSON 输出到 stdout，Markdown 仍会写到 `--output`。
+退出码：`0` 正常；`1` 参数或文件错误；`2` 可信度低于 `--fail-under`，或加了 `--fail-on-drift` 且与上次相比有变化，或 `ccfp identify` 加了 `--fail-on-mismatch` 且疑似换了模型。`--json` 把结论（等级、分数、疑点、接口信号）以 JSON 输出到 stdout，Markdown 仍会写到 `--output`。
 
 ## 📋 命令
 
@@ -423,6 +481,10 @@ ccfp probe --base-url "$RELAY_URL" --model claude-sonnet-5-6 --quick --json --fa
 |------|------|
 | `ccfp init --ai <type>` | 安装 `/fingerprint` 命令 |
 | `ccfp verify [report]` | 对 `ccfp-report.json` 进行本地评分（默认读取当前目录） |
+| `ccfp identify --base-url <url> --model <id>` | 从数字习惯认出后台最像哪个模型 |
+| `ccfp identify --config <file> --every <间隔>` | 定时检测配置里的所有端点，有变化时推送 |
+| `ccfp identify --sheet` / `--grade <file>` / `--list` | 生成贴到聊天网页的提示词 / 给贴好回复的文件打分 / 列出参考库里的模型 |
+| `ccfp ui` | 打开本地网页：总览、手动检测、自动巡检、检测历史 |
 | `ccfp probe --base-url <url> --model <id>` | 直接探测一个 API 端点并评分 |
 | `ccfp compare <reports...>` | 多个报告并排对比 |
 | `ccfp run --config <file>` | 按配置文件检测所有端点、并排对比、记录历史 |
@@ -495,12 +557,22 @@ Skill 文件设置了 `disable-model-invocation: true`，只有你主动调用�
 
 ## 🆕 更新日志
 
-### v2.13
+### v2.14
+
+- **`ccfp identify`：认出后台最像哪个模型**。3 个请求，和参考库里的 90 个模型比数字习惯；对不上会换题复测，两轮都指向同一个别的模型才报“疑似换了模型”。见[后台到底是哪个模型](#-后台到底是哪个模型ccfp-identify--ccfp-ui)。
+- **`ccfp ui`：本地网页界面**。总览、手动检测、自动巡检、检测历史，中英文、深浅色。
+- 没有 API 的聊天网页和订阅账号可以贴回复来测；`--config` 一次测多个端点，`--every` 定时测，换了模型时推送到群里。
+- 参考库和打分方法来自 [Dubias](https://github.com/Ikaleio/dubias)（MIT）。准确度是用它公开的真实回复重放测的，没有拿付费接口实测；你要是测出明显不对的结果，请提 issue。
+
+<details>
+<summary><b>v2.13：有变化时推送到群里</b></summary>
 
 - **有变化时推送到群里**：飞书、钉钉、企业微信、Slack、Discord，或任意 webhook。见[有变化时推送到群里](#有变化时推送到群里)。
 - `ccfp notify` 发测试消息；`--no-notify` 临时不推送。
 - 消息格式按各家文档写，并用无效地址请求过真实服务，都返回了各自的“地址无效”错误。没有用真实的群测过送达和签名，有问题请提 issue。
 - 身份表加入 Kimi K3.2（2026-12-22 发布 Kimi K3.2 Flash），以前会认成 Kimi K3。数据集版本不变，历史和基准可以接着用。
+
+</details>
 
 <details>
 <summary><b>v2.12：Claude 5.6，检查是不是拿 5.5 冒充 5.6</b></summary>

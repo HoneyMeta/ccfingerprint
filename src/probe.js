@@ -156,7 +156,7 @@ export function parseResponse(protocol, body) {
 export function requestBody(protocol, { model, system, prompt, maxTokens, temperature, extra, parts }) {
   if (protocol === 'responses') {
     const content = [{ type: 'input_text', text: prompt }, ...(parts || [])];
-    const body = { model, instructions: system, input: [{ role: 'user', content }], store: false };
+    const body = { model, ...(system ? { instructions: system } : {}), input: [{ role: 'user', content }], store: false };
     if (maxTokens) body.max_output_tokens = maxTokens;
     if (temperature != null) body.temperature = temperature;
     return extra ? { ...body, ...extra } : body;
@@ -166,22 +166,22 @@ export function requestBody(protocol, { model, system, prompt, maxTokens, temper
     const generationConfig = { ...(extraGen || {}) };
     if (maxTokens) generationConfig.maxOutputTokens = maxTokens;
     if (temperature != null) generationConfig.temperature = temperature;
-    const body = { systemInstruction: { parts: [{ text: system }] }, contents: [{ role: 'user', parts: [{ text: prompt }] }], ...rest };
+    const body = { ...(system ? { systemInstruction: { parts: [{ text: system }] } } : {}), contents: [{ role: 'user', parts: [{ text: prompt }] }], ...rest };
     if (Object.keys(generationConfig).length) body.generationConfig = generationConfig;
     return body;
   }
   if (protocol === 'anthropic') {
-    const body = { model, max_tokens: maxTokens || 2048, system, messages: [{ role: 'user', content: prompt }] };
+    const body = { model, max_tokens: maxTokens || 2048, ...(system ? { system } : {}), messages: [{ role: 'user', content: prompt }] };
     if (temperature != null) body.temperature = temperature;
     return extra ? { ...body, ...extra } : body;
   }
-  const body = { model, messages: [{ role: 'system', content: system }, { role: 'user', content: prompt }], stream: false };
+  const body = { model, messages: [...(system ? [{ role: 'system', content: system }] : []), { role: 'user', content: prompt }], stream: false };
   if (maxTokens) body.max_tokens = maxTokens;
   if (temperature != null) body.temperature = temperature;
   return extra ? { ...body, ...extra } : body;
 }
 
-function headers(protocol, apiKey) {
+export function headers(protocol, apiKey) {
   const h = { 'content-type': 'application/json' };
   if (protocol === 'gemini') {
     h['x-goog-api-key'] = apiKey;
@@ -323,6 +323,12 @@ export async function runProbe(options) {
 
 // Validate CLI-style options and turn them into runProbe() parameters. Returns { error } or { params }.
 // Shared by `ccfp probe` and `ccfp run --config`.
+// The key for an endpoint: its own variable first, then the vendor's usual name.
+export function apiKeyFor(protocol, keyEnv, env = process.env) {
+  const fallback = { openai: ['OPENAI_API_KEY'], responses: ['OPENAI_API_KEY'], anthropic: ['ANTHROPIC_API_KEY'], gemini: ['GEMINI_API_KEY', 'GOOGLE_API_KEY'] }[protocol] || [];
+  return env[keyEnv || 'CCFP_API_KEY'] || fallback.map((k) => env[k]).find(Boolean) || null;
+}
+
 export function probeParams(options, env = process.env) {
   const lang = options.lang || 'zh';
   const en = lang === 'en';
@@ -334,8 +340,7 @@ export function probeParams(options, env = process.env) {
     return { error: en ? 'Error: --base-url and --model are required' : '错误: 必须提供 --base-url 和 --model' };
   }
   const keyEnv = options.apiKeyEnv || 'CCFP_API_KEY';
-  const fallback = { openai: ['OPENAI_API_KEY'], responses: ['OPENAI_API_KEY'], anthropic: ['ANTHROPIC_API_KEY'], gemini: ['GEMINI_API_KEY', 'GOOGLE_API_KEY'] }[protocol];
-  const apiKey = env[keyEnv] || fallback.map((k) => env[k]).find(Boolean);
+  const apiKey = apiKeyFor(protocol, keyEnv, env);
   if (!apiKey) {
     return {
       error: en

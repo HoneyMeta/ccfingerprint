@@ -95,7 +95,7 @@ export function readHistory(file) {
 }
 
 export function lastRecordFor(records, key) {
-  for (let i = records.length - 1; i >= 0; i--) if (records[i].kind !== 'iq' && recordKey(records[i]) === key) return records[i];
+  for (let i = records.length - 1; i >= 0; i--) if (!records[i].kind && recordKey(records[i]) === key) return records[i];
   return null;
 }
 
@@ -112,7 +112,7 @@ export function appendHistory(file, record) {
 // gets `vendor_change` when the official version-change log has a change of its model since the previous run.
 export function analyzeHistory(records, { changes = loadVendorChanges() } = {}) {
   const groups = new Map();
-  for (const r of records.filter((x) => x.kind !== 'iq')) { // `ccfp iq` records have their own shape
+  for (const r of records.filter((x) => !x.kind)) { // `ccfp iq` and `ccfp identify` records have their own shape
     const k = recordKey(r);
     groups.set(k, [...(groups.get(k) || []), r]);
   }

@@ -17,14 +17,14 @@ context behind an API relay: one command tells you.</p>
 
 [中文](README.md) · **English** · 🌐 [Website](https://honeymeta.com/ccfingerprint)
 
-[Install](#-installation) · [How it works](#-how-it-works) · [Test a relay](#-test-an-api-relay-directly-ccfp-probe) · [Downgrade check](#-downgrade-check-ccfp-iq) · [Anchor](#-long-term-anchor-ccfp-baseline) · [Community baseline](#-community-baseline-opt-in) · [Monitoring](#-monitor-several-relays-ccfp-run--ccfp-watch) · [Changelog](#-changelog)
+[Install](#-installation) · [How it works](#-how-it-works) · [Which model?](#-which-model-is-it-really-ccfp-identify--ccfp-ui) · [Test a relay](#-test-an-api-relay-directly-ccfp-probe) · [Downgrade check](#-downgrade-check-ccfp-iq) · [Anchor](#-long-term-anchor-ccfp-baseline) · [Community baseline](#-community-baseline-opt-in) · [Monitoring](#-monitor-several-relays-ccfp-run--ccfp-watch) · [Changelog](#-changelog)
 
 </div>
 
 > [!TIP]
-> **New in v2.13: a message when something changes.** While `ccfp watch` or a scheduled job keeps an eye on your relays, a swapped
-> model, a failing endpoint or a score below your limit is sent to your Slack, Discord, Feishu / Lark, DingTalk or WeCom group.
-> One line in the config; the same problem is told once. [Set it up →](#get-a-message-when-something-changes)
+> **New in v2.14: find out which model it really is, with a web page.** `ccfp identify` has the model write three lists of numbers and
+> tells from its habits which of 90 models it resembles. `ccfp ui` opens a local page to check with one click, on a schedule, and to
+> look back. [How to use it →](#-which-model-is-it-really-ccfp-identify--ccfp-ui)
 
 **Ever feel like your AI assistant suddenly got "dumber"? Suspect the model was secretly swapped and isn't actually what the provider claims?**
 
@@ -38,8 +38,10 @@ CCFingerprint makes the model answer a set of probes, then scores the answers **
 
 - **Ignores what the model claims.** The self-declared identity is only recorded. The verdict comes from what the
   model actually knows and can solve; scoring runs in a local script and the answer keys never reach the model.
-- **Three ways to test**: type `/fingerprint` in any of 14 AI assistants; point `ccfp probe` at an API relay; run
-  `ccfp iq` for downgrades (tasks are generated fresh from a random seed, so they cannot be memorised).
+- **Four ways to test**: type `/fingerprint` in any of 14 AI assistants; let `ccfp identify` name the model an endpoint
+  resembles; point `ccfp probe` at an API relay; run `ccfp iq` for downgrades (tasks are generated fresh from a random seed, so
+  they cannot be memorised).
+- **A web page**: `ccfp ui` opens on your own computer, with an overview, single checks, a schedule and the history.
 - **Reads the API's own signals**: returned `model` field, prompt token counts, `<think>` tags, response ids,
   reasoning tokens. Model swaps, rotating routes and injected hidden prompts leave traces here.
 - **Compares against the official API**: save one run against the official endpoint as a baseline, then compare a
@@ -132,6 +134,63 @@ The model answers four kinds of probes (the prompt contains **only the questions
 `ccfp verify` reads the report offline, scores it against built-in answer keys, infers the real cutoff, computes the capability pass-rate, checks the claimed identity against the knowledge it demonstrates, and produces a 0–100 confidence score and a verdict (trustworthy / questionable / not trustworthy). **None of this scoring goes through the model under test.**
 
 Reports written by `ccfp probe` also carry per-request API metadata (returned `model`, prompt/completion tokens, response id, latency, whether `<think>` appeared), and `verify` checks the items in the "API signals" table above. Multi-run reports are scored by their worst run.
+
+## 🔎 Which model is it really? (`ccfp identify` / `ccfp ui`)
+
+The model writes three lists of about 300 integers from 1 to 355 "off the top of its head". Every model has its own favourite numbers and its own order, and comparing them with a library of 90 models shows which one it resembles. A check usually takes 3 requests.
+
+```bash
+export CCFP_API_KEY="sk-..."          # PowerShell: $env:CCFP_API_KEY = "sk-..."
+ccfp identify --base-url https://relay.example.com/v1 --model gpt-6.3-astra --lang en
+ccfp ui --lang en                     # or do it in a local web page
+```
+
+<p align="center">
+  <img src="docs/assets/ui-check-en.webp" alt="A result: conclusion, candidates, interface signals and the number stripes of each round" width="80%" />
+</p>
+
+| Result | Meaning |
+|--------|---------|
+| Match | The number habits fit the model you ordered |
+| Version unclear | It is that model or a version with nearly the same habits, such as two dated releases of one model |
+| Probably another model | At least two rounds point to the same other model, or one round does and the endpoint's own `model` field says the same |
+| Not recognised | The rounds disagree, or no model reaches 75% confidence |
+| Cannot check | The model you ordered is not in the library, so no request is sent. `--anyway` checks regardless and only names the closest one |
+
+- **Checked again before it accuses anyone.** A first round that fits ends the check. Otherwise new prompts follow, at most 3 rounds.
+- **The interface is read as well**: the returned `model`, response ids, `<think>` tags and extra input tokens of the same requests are listed next to the fingerprint as a second kind of evidence.
+- **`--model` and `--expect`**: when the endpoint uses a name of its own, such as `vip-1`, add `--expect gpt-6.3-astra` for the model you ordered.
+- **Chat apps and subscriptions without an API key**: `ccfp identify --sheet --lang en` writes three prompts to paste into the chat; put the replies back into the file and run `ccfp identify --grade ccfp-identify-sheet.md --model <the model you picked> --lang en`. `ccfp ui` takes pasted replies too.
+- **Several endpoints, on a schedule**: `ccfp identify --config ccfp.config.json --every 6h` uses the [config file](#-monitor-several-relays-ccfp-run--ccfp-watch) of `ccfp run` and the same [group messages](#get-a-message-when-something-changes). `"identify": false` leaves an endpoint out.
+
+### The web page (`ccfp ui`)
+
+<p align="center">
+  <img src="docs/assets/ui-overview-en.webp" alt="ccfp ui overview: the result, closest model, number stripes and latest checks of each endpoint" width="100%" />
+</p>
+<p align="center"><sub>A demonstration: the line names are made up, and a local fake relay replays real model replies published by Dubias.</sub></p>
+
+Four pages: overview, a single check (through the API or with pasted replies), schedule, history. Chinese and English, light and dark.
+
+- Only this computer can open it: it listens on `127.0.0.1` and wants the address with the token that it prints at the start.
+- A key entered in the page stays in memory, is never written to a file, and is gone when you stop it. The config file holds only the name of an environment variable.
+- The schedule needs the terminal window to stay open. On a server, use the `--every` command above.
+
+### How reliable is it?
+
+Measured on 2026-12-28 by replaying real replies published by Dubias: 90 models, 2 sets each, at most two rounds per check. No paid API was called.
+
+| Really behind the endpoint | Result |
+|--------|---------|
+| The model you ordered (180 checks) | 175 "match" or "version unclear", 5 "not recognised", no false report of a swap |
+| Another model of the library (16,016 combinations) | 92% "probably another model", 8% no conclusion, 8 taken for a match |
+
+- **It only compares within the library.** For a model that is not in it, the name shown is wrong, and in a few cases it passes as a match. `ccfp identify --list` shows the models.
+- **A fingerprint is no proof.** Reasoning effort and a relay's own system prompt influence the result. After "probably another model", run the same check on the official API: only if that is fine does the problem lie with the relay.
+- **Cost**: usually about 4,000 output tokens per check, possibly more than 10,000 with reasoning models, and three times that if all 3 rounds are needed.
+- `identify` asks "who does it resemble", `probe` "does it know what it should", `iq` "has it become weaker". When in doubt, run another one.
+
+The library and the scoring come from [Dubias](https://github.com/Ikaleio/dubias) (MIT), through its SDK. The first use downloads the library (about 7.5 MB); after that it looks for an update once a day. Apart from that, requests go only to the endpoint you enter, and no result is uploaded.
 
 ## 🔌 Test an API relay directly (`ccfp probe`)
 
@@ -428,7 +487,7 @@ ccfp verify ccfp-report.json --json --fail-under 75
 ccfp probe --base-url "$RELAY_URL" --model claude-sonnet-5-6 --quick --json --fail-under 75
 ```
 
-Exit codes: `0` ok; `1` bad arguments or files; `2` confidence below `--fail-under`, or a change since the previous run with `--fail-on-drift`. `--json` prints the verdict (level, score, flags, API signals) as JSON on stdout; the Markdown is still written to `--output`.
+Exit codes: `0` ok; `1` bad arguments or files; `2` confidence below `--fail-under`, a change since the previous run with `--fail-on-drift`, or `ccfp identify --fail-on-mismatch` and probably another model. `--json` prints the verdict (level, score, flags, API signals) as JSON on stdout; the Markdown is still written to `--output`.
 
 ## 📋 Commands
 
@@ -436,6 +495,10 @@ Exit codes: `0` ok; `1` bad arguments or files; `2` confidence below `--fail-und
 |---------|-------------|
 | `ccfp init --ai <type>` | Install the `/fingerprint` command |
 | `ccfp verify [report]` | Score `ccfp-report.json` locally (defaults to current dir) |
+| `ccfp identify --base-url <url> --model <id>` | Tell from its number habits which model an endpoint resembles |
+| `ccfp identify --config <file> --every <interval>` | Check every endpoint in the config on a timer, with a message on changes |
+| `ccfp identify --sheet` / `--grade <file>` / `--list` | Write prompts to paste into a chat app / score the file with the replies / list the models of the library |
+| `ccfp ui` | Open the local web page: overview, single check, schedule, history |
 | `ccfp probe --base-url <url> --model <id>` | Probe an API endpoint directly and score it |
 | `ccfp compare <reports...>` | Compare several reports side by side |
 | `ccfp run --config <file>` | Probe every endpoint in a config file, compare, record history |
@@ -508,7 +571,19 @@ Skill files set `disable-model-invocation: true`, so the probe only runs when yo
 
 ## 🆕 Changelog
 
-### v2.13
+### v2.14
+
+- **`ccfp identify`: which model does the endpoint resemble?** 3 requests, number habits compared with a library of 90 models. If the
+  result does not fit, new prompts follow; "probably another model" needs two rounds that point to the same one. See
+  [Which model is it really?](#-which-model-is-it-really-ccfp-identify--ccfp-ui)
+- **`ccfp ui`: a local web page** with an overview, single checks, a schedule and the history. Chinese and English, light and dark.
+- Chat apps and subscriptions without an API key: paste the replies. `--config` checks many endpoints, `--every` repeats it and
+  messages your group when a model is swapped.
+- The library and the scoring come from [Dubias](https://github.com/Ikaleio/dubias) (MIT). The accuracy was measured by replaying its
+  published real replies, not on paid APIs; please open an issue if a result is clearly wrong.
+
+<details>
+<summary><b>v2.13: a message when something changes</b></summary>
 
 - **A message when something changes**: Slack, Discord, Feishu / Lark, DingTalk, WeCom or any webhook. See
   [Get a message when something changes](#get-a-message-when-something-changes).
@@ -517,6 +592,8 @@ Skill files set `disable-model-invocation: true`, so the probe only runs when yo
   own "invalid webhook" error. Delivery to a real group and the signature check are untested; please open an issue if something is off.
 - Kimi K3.2 (Kimi K3.2 Flash, released 2026-12-22) in the identity table; it used to be taken for Kimi K3. The dataset version is
   unchanged, so histories and baselines continue.
+
+</details>
 
 <details>
 <summary><b>v2.12: Claude 5.6, and a check for 5.5 sold as 5.6</b></summary>
