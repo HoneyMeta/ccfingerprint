@@ -21,7 +21,7 @@
 </div>
 
 > [!TIP]
-> **v2.14 认出后台是哪个模型，还有网页界面：** `ccfp identify` 让模型写三组数字，从它的习惯认出最像 90 个模型里的哪一个；`ccfp ui` 打开本地网页，点一下就能测，也能定时巡检、看历史。[怎么用 →](#-后台到底是哪个模型ccfp-identify--ccfp-ui)
+> **v2.15 一键测你正在用的接口：** `ccfp identify --local` 直接读出本机 Claude Code、Codex、Gemini CLI 现在连的地址、型号和 key，不用自己填；`ccfp ui` 里点“检测本机正在用的接口”就行，结果还能存成图片发给别人看。[怎么用 →](#测本机-claude-code--codex-正在用的接口)
 
 **你是不是经常感觉 AI 模型"降智"了？怀疑实际使用的模型被偷偷替换，并非服务商所宣称的那个？**
 
@@ -36,6 +36,7 @@ CCFingerprint 是一个 AI 模型身份指纹识别工具。它让模型作答�
 - **不信自报家门**：模型自称是谁只做记录。结论看它真正知道什么、能做对什么；评分全在本地脚本里完成，答案键从不发给模型。
 - **四种测法**：在 14 款 AI 助手里输入 `/fingerprint`；用 `ccfp identify` 认出后台最像哪个模型；用 `ccfp probe` 直接测 API 中转站；用 `ccfp iq` 专测降智（每次按随机种子现场出题，背不了题）。
 - **有网页界面**：`ccfp ui` 在本机打开，总览、手动检测、自动巡检、检测历史都在里面，不用记命令。
+- **不用填地址和 key**：`ccfp identify --local` 直接测本机 Claude Code、Codex、Gemini CLI 现在连的接口。
 - **看接口本身的信号**：返回的 `model` 字段、输入 token 数、`<think>` 标签、响应 id、推理 token 数。换模型、轮换路由、注入隐藏提示词都会在这里留下痕迹。
 - **和官方基准比**：先用官方 API 跑一次存成基准，再拿中转来比：是不是同一个分词器、有没有固定多出的 token，一比就知道。
 - **长期盯着**：`ccfp run` / `ccfp watch` 一次测多个端点并定时重复，和上次相比出现变化就推送到飞书、钉钉、企业微信、Slack 或 Discord 群，也可以接 cron 和 CI。
@@ -134,6 +135,7 @@ AI 会按下面的「给 AI 的安装步骤」自动完成安装。国内连 Git
 ```bash
 export CCFP_API_KEY="sk-..."          # PowerShell: $env:CCFP_API_KEY = "sk-..."
 ccfp identify --base-url https://relay.example.com/v1 --model gpt-6.3-astra
+ccfp identify --local                 # 直接测本机 Claude Code / Codex 正在用的接口
 ccfp ui                               # 或者打开本地网页，在网页里测
 ```
 
@@ -155,6 +157,25 @@ ccfp ui                               # 或者打开本地网页，在网页里�
 - **没有 API 的网页和订阅账号**：`ccfp identify --sheet` 生成三段提示词，贴到聊天网页，把回复粘回文件，再运行 `ccfp identify --grade ccfp-identify-sheet.md --model <你选的型号>`。`ccfp ui` 里也能直接贴。
 - **一次测多个、定时测**：`ccfp identify --config ccfp.config.json --every 6h`，和 `ccfp run` 用同一个[配置文件](#-批量检测与长期监控ccfp-run--ccfp-watch)和同一套[群推送](#有变化时推送到群里)。端点里写 `"identify": false` 可以跳过。
 
+### 测本机 Claude Code / Codex 正在用的接口
+
+```bash
+ccfp identify --local                 # 找到几个测几个
+ccfp identify --local codex           # 只测一个：claude-code、codex 或 gemini-cli
+```
+
+网页里对应的是“检测本机正在用的接口”（总览右上角的“本机工具”）：
+
+<p align="center">
+  <img src="docs/assets/ui-tools-zh.webp" alt="本机工具：Claude Code、Codex、Gemini CLI 现在连的地址和型号，可以直接测" width="60%" />
+</p>
+
+- **从哪里读**：Claude Code 的 `~/.claude/settings.json`、Codex 的 `~/.codex/config.toml` 和 `auth.json`、Gemini CLI 的 `~/.gemini`，以及对应的环境变量。只读用户级设置，不读项目目录里的，免得打开别人的仓库就把 key 发到别处。
+- **key 怎么处理**：只发给设置里的那个地址，不显示，不写进文件。“加到总览”后，配置文件里只有一句 `"key_from": "codex"`；工具换了地址，旧端点就拿不到 key 了。`ccfp run` / `ccfp watch` 的端点也能写 `key_from`。
+- **型号写的是 `opus`、`sonnet` 这类简称时**，按最新的型号算，并会告诉你按哪个算的；要测别的，加 `--model`。
+- **测不了的**：用 Claude、ChatGPT、Google 账号登录的（没有 API key，可以用上面的贴回复方式）；走 Bedrock、Vertex 等云平台的；key 由脚本现取的（`apiKeyHelper`）。
+- 有的中转只放行原版客户端，直接请求会被拒绝。这时会显示检测失败，不代表模型有问题。
+
 ### 网页界面（`ccfp ui`）
 
 <p align="center">
@@ -163,6 +184,12 @@ ccfp ui                               # 或者打开本地网页，在网页里�
 <p align="center"><sub>截图是演示：线路名是虚构的，由本地假中转回放 Dubias 公开的真实模型回复。</sub></p>
 
 四个页面：总览、手动检测（用接口测，或贴回复）、自动巡检、检测历史。中英文、深浅色都有。
+
+结果可以存成图片，发群里、发帖都方便。图上没有接口地址，端点名字也要你勾选才写上去：
+
+<p align="center">
+  <img src="docs/assets/ui-share-zh.webp" alt="存成图片的检测结果：结论、购买的型号、最像的模型、数字条纹" width="60%" />
+</p>
 
 - 只有这台电脑能打开：只监听 `127.0.0.1`，而且要用启动时给出的带口令的地址。
 - 网页里临时填的 key 只留在内存里，不写文件，关掉就没了；配置文件里只写环境变量名。
@@ -482,6 +509,7 @@ ccfp probe --base-url "$RELAY_URL" --model claude-sonnet-5-6 --quick --json --fa
 | `ccfp init --ai <type>` | 安装 `/fingerprint` 命令 |
 | `ccfp verify [report]` | 对 `ccfp-report.json` 进行本地评分（默认读取当前目录） |
 | `ccfp identify --base-url <url> --model <id>` | 从数字习惯认出后台最像哪个模型 |
+| `ccfp identify --local [工具]` | 测本机 Claude Code / Codex / Gemini CLI 正在用的接口 |
 | `ccfp identify --config <file> --every <间隔>` | 定时检测配置里的所有端点，有变化时推送 |
 | `ccfp identify --sheet` / `--grade <file>` / `--list` | 生成贴到聊天网页的提示词 / 给贴好回复的文件打分 / 列出参考库里的模型 |
 | `ccfp ui` | 打开本地网页：总览、手动检测、自动巡检、检测历史 |
@@ -557,12 +585,23 @@ Skill 文件设置了 `disable-model-invocation: true`，只有你主动调用�
 
 ## 🆕 更新日志
 
-### v2.14
+### v2.15
+
+- **一键测你正在用的接口**：`ccfp identify --local`，或网页里点“检测本机正在用的接口”。地址、型号和 key 从 Claude Code、Codex、Gemini CLI 的设置里读，不用自己填。见[测本机 Claude Code / Codex 正在用的接口](#测本机-claude-code--codex-正在用的接口)。
+- **结果存成图片**：可以下载或直接复制，图上没有接口地址。
+- 端点可以写 `"key_from": "claude-code"`（或 `codex`、`gemini-cli`），key 用那个工具设置里的，配置文件里不出现 key。
+- **修正误报**：`ccfp probe` 有个别请求因为限流或断线失败时，以前会当成“模型不知道”或“能力没过”来扣分，甚至报“比自称的模型旧”。现在这些题不计分，并在报告里写明有几个请求失败。旧报告用 `ccfp verify` 重新评一次就能得到新结果。
+- 数据集不变，历史和基准可以接着用。
+
+<details>
+<summary><b>v2.14：认出后台是哪个模型，还有网页界面</b></summary>
 
 - **`ccfp identify`：认出后台最像哪个模型**。3 个请求，和参考库里的 90 个模型比数字习惯；对不上会换题复测，两轮都指向同一个别的模型才报“疑似换了模型”。见[后台到底是哪个模型](#-后台到底是哪个模型ccfp-identify--ccfp-ui)。
 - **`ccfp ui`：本地网页界面**。总览、手动检测、自动巡检、检测历史，中英文、深浅色。
 - 没有 API 的聊天网页和订阅账号可以贴回复来测；`--config` 一次测多个端点，`--every` 定时测，换了模型时推送到群里。
 - 参考库和打分方法来自 [Dubias](https://github.com/Ikaleio/dubias)（MIT）。准确度是用它公开的真实回复重放测的，没有拿付费接口实测；你要是测出明显不对的结果，请提 issue。
+
+</details>
 
 <details>
 <summary><b>v2.13：有变化时推送到群里</b></summary>

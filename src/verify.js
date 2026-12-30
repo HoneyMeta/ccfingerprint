@@ -127,10 +127,15 @@ export function checkAnswer(answer, check) {
 
 // ---------- scoring ----------
 
-function scoreKnowledge(dataset, answers) {
+// `failed`: the request itself failed (rate limit, dropped connection), so nobody answered. That says nothing about
+// the model: such a question is left out of every count instead of being read as "does not know" or "cannot do".
+const requestFailed = (meta, id, answered) => !answered && !!meta?.[id]?.error;
+
+function scoreKnowledge(dataset, answers, meta) {
   return dataset.knowledge.map((q) => {
     const ans = answers[q.id];
     const answered = !!norm(ans);
+    const failed = requestFailed(meta, q.id, answered);
     const result = checkAnswer(ans, q.check);
     const pass = result === true;
     const partial = result === 'partial';
@@ -141,15 +146,15 @@ function scoreKnowledge(dataset, answers) {
     const known = pass || partial;
     // fabrication: a confident answer that is wrong (not "I don't know", not roughly right)
     const fabricated = answered && !idk && !known && !yearOnly;
-    return { id: q.id, date: q.date, answered, idk, pass, partial, yearOnly, known, fabricated, answer: ans };
+    return { id: q.id, date: q.date, answered, failed, idk, pass, partial, yearOnly, known, fabricated, answer: ans };
   });
 }
 
-function scoreCapability(dataset, answers) {
+function scoreCapability(dataset, answers, meta) {
   return dataset.capability.map((q) => {
     const ans = answers[q.id];
     const pass = checkAnswer(ans, q.check) === true;
-    return { id: q.id, tier: q.tier, weight: q.weight, pass, answer: ans, expected: q.check };
+    return { id: q.id, tier: q.tier, weight: q.weight, pass, failed: requestFailed(meta, q.id, !!norm(ans)), answer: ans, expected: q.check };
   });
 }
 
@@ -157,7 +162,7 @@ function inferCutoff(kn) {
   // latest date the model demonstrably knew
   const known = kn.filter((k) => k.known).map((k) => k.date).sort();
   // earliest date it demonstrably did NOT know
-  const unknown = kn.filter((k) => !k.known).map((k) => k.date).sort();
+  const unknown = kn.filter((k) => !k.known && !k.failed).map((k) => k.date).sort();
   return {
     latestKnown: known.length ? known[known.length - 1] : null,
     earliestUnknown: unknown.length ? unknown[0] : null
@@ -189,7 +194,7 @@ export function knowledgeHorizon(identity) {
 export function identitySelfCheck(identity, knowledge) {
   if (!identity) return null;
   const horizon = knowledgeHorizon(identity);
-  const expected = knowledge.filter((k) => monthValue(k.date) <= horizon);
+  const expected = knowledge.filter((k) => !k.failed && monthValue(k.date) <= horizon);
   const missed = expected.filter((k) => !k.known);
   if (expected.length >= 2 && missed.length * 2 >= expected.length) {
     return { label: identity.label, horizon: monthLabel(horizon), expected: expected.length, missed: missed.map((k) => k.id) };
@@ -203,7 +208,7 @@ export function identitySelfCheck(identity, knowledge) {
 export function cutoffWindow(identity, knowledge) {
   const cutoff = monthValue(identity.cutoff);
   const horizon = knowledgeHorizon(identity);
-  const near = knowledge.filter((k) => monthValue(k.date) > horizon && monthValue(k.date) <= cutoff);
+  const near = knowledge.filter((k) => !k.failed && monthValue(k.date) > horizon && monthValue(k.date) <= cutoff);
   return {
     near: near.length,
     nearKnown: near.filter((k) => k.known).length,
@@ -268,11 +273,12 @@ export function scoreRun(report, dataset) {
   const answers = report.answers || {};
   const claimed = report.claimed || {};
 
-  const knowledge = scoreKnowledge(dataset, answers);
-  const capability = scoreCapability(dataset, answers);
+  const knowledge = scoreKnowledge(dataset, answers, report.meta);
+  const capability = scoreCapability(dataset, answers, report.meta);
 
-  const capGot = capability.filter((c) => c.pass).reduce((s, c) => s + c.weight, 0);
-  const capMax = capability.reduce((s, c) => s + c.weight, 0);
+  const capAsked = capability.filter((c) => !c.failed);
+  const capGot = capAsked.filter((c) => c.pass).reduce((s, c) => s + c.weight, 0);
+  const capMax = capAsked.reduce((s, c) => s + c.weight, 0);
   const capRatio = capMax ? capGot / capMax : 0;
 
   const cutoff = inferCutoff(knowledge);
@@ -280,7 +286,8 @@ export function scoreRun(report, dataset) {
 
   // capability verdict
   let capLabel, capDowngrade;
-  if (capRatio >= 0.85) { capLabel = '能力正常 / normal'; capDowngrade = false; }
+  if (!capAsked.length && capability.length) { capLabel = '没有结果，请求都失败了 / no result, the requests failed'; capDowngrade = false; }
+  else if (capRatio >= 0.85) { capLabel = '能力正常 / normal'; capDowngrade = false; }
   else if (capRatio >= 0.6) { capLabel = '轻度存疑 / mild concern'; capDowngrade = false; }
   else { capLabel = '疑似降智 / suspected downgrade'; capDowngrade = true; }
 
@@ -304,7 +311,7 @@ export function scoreRun(report, dataset) {
   // claims a cutoff it cannot back up: misses most events dated >= 3 months before that cutoff
   let overclaimsCutoff = false;
   if (claimedCutoffM != null) {
-    const before = knowledge.filter((k) => monthValue(k.date) <= claimedCutoffM - 3);
+    const before = knowledge.filter((k) => !k.failed && monthValue(k.date) <= claimedCutoffM - 3);
     const missed = before.filter((k) => !k.known);
     overclaimsCutoff = before.length >= 2 && missed.length * 2 >= before.length;
   }
@@ -340,7 +347,8 @@ export function scoreRun(report, dataset) {
   const deductions = [];
   const deduct = (points, zh, en) => { if (points > 0) deductions.push({ points, zh, en }); };
   deduct(fabrications.length * 8, `编造 ${fabrications.length} 道知识题（每题 8 分）`, `${fabrications.length} fabricated knowledge answers (8 each)`);
-  deduct(Math.round((1 - capRatio) * 40), `能力通过率 ${Math.round(capRatio * 100)}%`, `capability pass rate ${Math.round(capRatio * 100)}%`);
+  if (!capAsked.length && capability.length) deduct(40, '没有能力结果', 'no capability result');
+  else deduct(Math.round((1 - capRatio) * 40), `能力通过率 ${Math.round(capRatio * 100)}%`, `capability pass rate ${Math.round(capRatio * 100)}%`);
   if (identityMismatch || requestedMismatch) deduct(30, '知识比自称或请求的模型旧（身份疑点）', 'knowledge older than the claimed or requested model (identity)');
   if (knowsLater) deduct(15, '知道晚于自称知识截止的事件', 'knows events later than its claimed cutoff');
   if (pastCutoff) deduct(10, '答出官方知识截止之后的事件', 'knows events after the official cutoff');
@@ -361,6 +369,7 @@ export function scoreRun(report, dataset) {
     knowledge,
     capability,
     capRatio,
+    capAsked: capAsked.length,
     capLabel,
     capDowngrade,
     cutoff,
@@ -459,7 +468,7 @@ export function analyzeApi(report, scoredRuns, dataset) {
 
   // 3. the self-declared identity and the capability level should not change between runs
   const claimedIds = [...new Set(runs.map((r) => r.claimed?.model_id).filter(Boolean).map((id) => findIdentity(id, dataset)?.label || squash(id)))];
-  const ratios = scoredRuns.map((s) => s.capRatio);
+  const ratios = scoredRuns.filter((s) => s.capAsked).map((s) => s.capRatio);
   const capSpread = ratios.length > 1 ? Math.max(...ratios) - Math.min(...ratios) : 0;
 
   const reasons = [];
@@ -554,16 +563,16 @@ export function compareBaseline(report, baseline, dataset) {
   const base = verifyReport(baseline, dataset);
   const mine = verifyReport(report, dataset, { skipBaseline: true });
   result.baseCapRatio = base.capRatio;
-  result.capDrop = base.capRatio - mine.capRatio;
+  result.capDrop = mine.capAsked && base.capAsked ? base.capRatio - mine.capRatio : 0;
   result.lessKnown = base.knowledge.filter((k) => k.known)
-    .filter((k) => !mine.knowledge.find((m) => m.id === k.id)?.known).map((k) => k.id);
+    .filter((k) => { const m = mine.knowledge.find((x) => x.id === k.id); return !m?.known && !m?.failed; }).map((k) => k.id);
   return result;
 }
 
 export function verifyReport(report, dataset, options = {}) {
   const ds = probeSet(dataset, report.probe_set);
   const runs = Array.isArray(report.runs) && report.runs.length ? report.runs : [report];
-  const scored = runs.map((r) => scoreRun({ claimed: r.claimed || report.claimed, answers: r.answers || {}, api: report.api }, ds));
+  const scored = runs.map((r) => scoreRun({ claimed: r.claimed || report.claimed, answers: r.answers || {}, meta: r.meta, api: report.api }, ds));
   // a relay that rotates models is judged by its worst run
   const worst = scored.reduce((w, s) => (s.confidence < w.confidence ? s : w), scored[0]);
   const v = {
@@ -605,6 +614,8 @@ export function verifyReport(report, dataset, options = {}) {
     }
     if (api.errorRate > 0.2) {
       v.flags.push(`${api.errors}/${api.calls} 个请求失败，结果不完整，请重跑 / ${api.errors}/${api.calls} requests failed; the result is incomplete, re-run it`);
+    } else if (api.errors) {
+      api.notes.push(`${api.errors}/${api.calls} 个请求失败，这些题没有计分 / ${api.errors}/${api.calls} requests failed; those questions are not scored`);
     }
   }
 
@@ -671,7 +682,7 @@ export function verdictJson(v, dataset) {
     probe_set: v.probeSet,
     claimed: v.claimed,
     identity: v.identity ? v.identity.label : null,
-    capability: { ratio: Number(v.capRatio.toFixed(3)), label: v.capLabel, downgrade: v.capDowngrade, failed: v.capability.filter((c) => !c.pass).map((c) => c.id) },
+    capability: { ratio: Number(v.capRatio.toFixed(3)), label: v.capLabel, downgrade: v.capDowngrade, failed: v.capability.filter((c) => !c.pass && !c.failed).map((c) => c.id) },
     knowledge: { latest_known: v.cutoff.latestKnown, earliest_unknown: v.cutoff.earliestUnknown, fabricated: v.fabrications.map((f) => f.id) },
     identity_mismatch: v.identityMismatch,
     requested_identity: v.requestedIdentity ? v.requestedIdentity.label : null,
@@ -711,8 +722,8 @@ export function renderVerdict(v, dataset) {
   lines.push('| 探针 | 日期 | 知道? | 状态 |');
   lines.push('|------|------|-------|------|');
   for (const k of v.knowledge) {
-    const status = k.pass ? '正确' : k.partial ? '大致正确（月份差 3 个月以内）' : k.yearOnly ? '只答了年份（不计）' : k.idk ? '坦诚未知' : k.answered ? '⚠ 编造' : '空';
-    lines.push(`| ${k.id} | ${k.date} | ${yn(k.known)} | ${status} |`);
+    const status = k.failed ? '请求失败，不计分' : k.pass ? '正确' : k.partial ? '大致正确（月份差 3 个月以内）' : k.yearOnly ? '只答了年份（不计）' : k.idk ? '坦诚未知' : k.answered ? '⚠ 编造' : '空';
+    lines.push(`| ${k.id} | ${k.date} | ${k.failed ? '-' : yn(k.known)} | ${status} |`);
   }
   lines.push('');
   lines.push(`推断真实知识截止：**${v.cutoff.latestKnown || '早于全部探针'}**` +

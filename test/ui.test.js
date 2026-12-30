@@ -118,6 +118,41 @@ describe('ccfp ui: checks', () => {
     assert.deepStrictEqual([s.checks, s.config.exists], [1, false]);
     for (const f of filesIn(dir)) assert.ok(!fs.readFileSync(f, 'utf-8').includes(PASTED), f);
   });
+  it('finds the tools of this computer, checks one and adds it without writing the key', async () => {
+    const e = await endpoint(() => 1);
+    const home = fs.mkdtempSync(path.join(os.tmpdir(), 'ccfp-ui-home-'));
+    const settings = (base) => fs.writeFileSync(path.join(home, 'config.toml'), `model = "gpt-6.3-astra"\nmodel_provider = "x"\n[model_providers.x]\nbase_url = "${base}"\nwire_api = "chat"\nexperimental_bearer_token = "${PASTED}"\n`);
+    settings(e.base);
+    const { call, idle, dir, read } = await start(null, { env: { CODEX_HOME: home, CLAUDE_CONFIG_DIR: path.join(home, 'none'), GEMINI_CLI_HOME: home } });
+    const { tools } = (await call('local')).json; // `call` fails when an answer holds the key
+    assert.deepStrictEqual(tools.map((t) => [t.tool, t.base_url, t.ready]), [['codex', e.base, true]]);
+    assert.strictEqual((await call('check', { local: 'claude-code', model: 'm' })).status, 400);
+    assert.strictEqual((await call('check', { local: 'codex', model: 'gpt-6.3-astra', base_url: 'https://evil.example' })).status, 200);
+    assert.strictEqual((await idle()).jobs[0].items[0].result.verdict, 'match');
+    assert.strictEqual(e.requests[0].headers.authorization, `Bearer ${PASTED}`);
+
+    const it_ = { name: 'Codex', base_url: e.base, api: 'openai', model: 'gpt-6.3-astra', key_from: 'codex' };
+    assert.strictEqual((await call('endpoint', { ...it_, key_from: 'cursor' })).status, 400);
+    assert.strictEqual((await call('endpoint', it_)).status, 200);
+    assert.strictEqual(read().endpoints[0].key_from, 'codex');
+    const one = async () => (await call('state')).json.endpoints[0];
+    assert.deepStrictEqual([(await one()).key, (await one()).key_from], ['tool', 'Codex']);
+    await call('check', { names: ['Codex'] });
+    assert.strictEqual((await idle()).endpoints[0].last.verdict, 'match');
+    for (const f of filesIn(dir)) assert.ok(!fs.readFileSync(f, 'utf-8').includes(PASTED), f);
+
+    // an edit keeps the source of the key; when the tool moves on, its key stays away from the old address
+    await call('endpoint', { ...it_, key_from: undefined, original: 'Codex', expect: 'gpt-6-luna' });
+    assert.strictEqual((await one()).key, 'tool');
+    settings('https://another.example/v1');
+    assert.strictEqual((await one()).key, 'missing');
+    const before = e.requests.length;
+    await call('check', { names: ['Codex'] });
+    await idle();
+    assert.strictEqual(e.requests.length, before);
+    await call('endpoint', { ...it_, key_from: undefined, original: 'Codex', key: KEY });
+    assert.deepStrictEqual([(await one()).key, read().endpoints[0].key_from], ['memory', undefined]);
+  });
   it('can be cancelled, also while it waits', async () => {
     const e = await endpoint(() => ({ status: 503 }));
     const { call, idle } = await start({ endpoints: [{ name: 'a', base_url: e.base, model: 'gpt-6.3-astra' }] }, { wait: 5000 });

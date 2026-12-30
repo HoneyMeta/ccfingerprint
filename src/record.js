@@ -65,7 +65,7 @@ CCFP-CROSSCHECK v1
     only: '（只能是这个）', notContain: '；且不含 ', month: (t) => `（±${t} 个月算对）`, anyOf: '提到任一即可：', and: '；并且 ',
     k: {
       pass: '✓ 正确', partial: '△ 月份差 3 个月以内', year: '○ 只答了年份（不计）', idk: '○ 答不知道（不扣分）',
-      wrong: '✗ 答错（按编造计）', none: '✗ 未作答'
+      wrong: '✗ 答错（按编造计）', none: '✗ 未作答', failed: '请求失败，不计分'
     }
   },
   en: {
@@ -99,7 +99,7 @@ Reviewer: <your model name>; web access: yes/no
     only: ' (exactly this)', notContain: '; must not contain ', month: (t) => ` (±${t} month${t === 1 ? '' : 's'} counts)`, anyOf: 'any of: ', and: '; and ',
     k: {
       pass: '✓ correct', partial: '△ month off by 3 or less', year: '○ year only (not counted)', idk: '○ said it does not know (no penalty)',
-      wrong: '✗ wrong (counted as fabricated)', none: '✗ no answer'
+      wrong: '✗ wrong (counted as fabricated)', none: '✗ no answer', failed: 'request failed, not scored'
     }
   }
 };
@@ -158,6 +158,7 @@ export function describeCheck(check, lang = 'zh') {
 
 export function knowledgeMark(k, lang = 'zh') {
   const m = T[lang === 'en' ? 'en' : 'zh'].k;
+  if (k.failed) return m.failed;
   if (k.pass) return m.pass;
   if (k.partial) return m.partial;
   if (k.yearOnly) return m.year;
@@ -208,7 +209,7 @@ function renderOnce(report, v, dataset, { lang, cap, now }) {
     const c = v.capability.find((x) => x.id === q.id) || {};
     L.push(`C${i + 1} ${q.id} (T${q.tier}) ${t.q}: ${clipAnswer(ask(q), 700, key)}`);
     L.push(`  ${t.a}: ${clipAnswer(c.answer, cap, key)}`);
-    L.push(`  ${t.r}: ${describeCheck(q.check, key)} | ${t.m}: ${c.pass ? '✓' : '✗'}`);
+    L.push(`  ${t.r}: ${describeCheck(q.check, key)} | ${t.m}: ${c.failed ? t.k.failed : c.pass ? '✓' : '✗'}`);
   });
   L.push('');
 

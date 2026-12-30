@@ -586,7 +586,7 @@ const trimMeta = (m) => ({
 
 export async function runIq(options) {
   const {
-    baseUrl, model, apiKey, protocol = 'openai', lang = 'zh', level = 'standard', seed = randomSeed(), rounds = 1,
+    baseUrl, model, apiKey, auth, protocol = 'openai', lang = 'zh', level = 'standard', seed = randomSeed(), rounds = 1,
     context, longOutput = false, reasoningEffort, thinkingBudget, concurrency = 4, maxTokens, timeoutMs = 300000,
     retries, fetchImpl, onProgress, effortCheck = false
   } = options;
@@ -597,7 +597,7 @@ export async function runIq(options) {
   const system = SYSTEM[lang] || SYSTEM.en;
   const extra = requestExtras(protocol, { reasoningEffort, thinkingBudget, model });
   const tokensFor = protocol === 'anthropic' ? maxTokens || (thinkingBudget ? thinkingBudget + 8000 : reasoningEffort ? 16000 : 8000) : maxTokens;
-  const call = (prompt, overrides = {}) => callModel({ protocol, url, apiKey, model, system, prompt, maxTokens: tokensFor, timeoutMs, retries, fetchImpl, extra, ...overrides });
+  const call = (prompt, overrides = {}) => callModel({ protocol, url, apiKey, auth, model, system, prompt, maxTokens: tokensFor, timeoutMs, retries, fetchImpl, extra, ...overrides });
 
   const tasks = buildTasks(seed, level);
   const ctxTokens = context == null ? { quick: 8000, standard: 32000, full: 100000 }[level] ?? 32000 : context;

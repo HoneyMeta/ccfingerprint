@@ -205,7 +205,7 @@ export function rescore(report, library) {
 // params: baseUrl, model, apiKey, protocol, expect, extra (reasoning effort …), maxTokens, timeoutMs, retries, concurrency,
 // stream, rounds. `onProgress({ round, rounds, samples: [{ count, expected, state }] })` is called as numbers arrive.
 export async function runIdentify(params, { library, onProgress = () => {}, signal, fetchImpl, challenges = generateChallenges } = {}) {
-  const { baseUrl, model, apiKey, protocol = 'openai', expect, extra, reasoningEffort = null, retries, concurrency = 3, stream = true, lang = 'zh', anyway = false } = params;
+  const { baseUrl, model, apiKey, auth, protocol = 'openai', expect, extra, reasoningEffort = null, retries, concurrency = 3, stream = true, lang = 'zh', anyway = false } = params;
   const most = Math.min(MAX_ROUNDS, Math.max(1, params.rounds || MAX_ROUNDS));
   const url = endpointUrl(protocol, baseUrl, model);
   const claim = claimFor(expect || model, library.models);
@@ -220,7 +220,7 @@ export async function runIdentify(params, { library, onProgress = () => {}, sign
 
   const ask = async (challenge, show) => {
     const { answer, meta } = await callStream({
-      protocol, url, apiKey, model, prompt: challenge.prompt, extra, stream, retries, fetchImpl, signal,
+      protocol, url, apiKey, auth, model, prompt: challenge.prompt, extra, stream, retries, fetchImpl, signal,
       maxTokens: params.maxTokens || (protocol === 'anthropic' ? 8192 : undefined),
       timeoutMs: params.timeoutMs || 300000,
       wait: params.wait,

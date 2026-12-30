@@ -229,3 +229,48 @@ describe('verifyReport end-to-end', () => {
     assert.strictEqual(v.cutoff.latestKnown, '2026-10');
   });
 });
+
+describe('failed requests', () => {
+  const FAILED = { error: 'HTTP 429 rate limited' };
+  const full = { ...KNOWS_UNTIL_2026_05, ...CORRECT_CAPABILITY };
+  const report = (lost) => {
+    const answers = { ...full };
+    const meta = Object.fromEntries(Object.keys(full).map((id) => [id, { model: 'claude-opus-4-8' }]));
+    for (const id of lost) { answers[id] = ''; meta[id] = FAILED; }
+    return { claimed: { model_id: 'claude-opus-4-8' }, api: { protocol: 'openai', model: 'claude-opus-4-8' }, runs: [{ claimed: { model_id: 'claude-opus-4-8' }, answers, meta }] };
+  };
+  const events = ['nobel_physics_2024', 'nobel_chemistry_2024', 'gpt5_release', 'nobel_physics_2025'];
+
+  it('are not read as "the model does not know"', () => {
+    const whole = verifyReport(report([]), dataset);
+    const v = verifyReport(report(events), dataset);
+    assert.strictEqual(v.identityMismatch, null);
+    assert.strictEqual(v.requestedMismatch, null);
+    assert.strictEqual(v.confidence, whole.confidence, 'nothing is deducted for a dropped connection');
+    assert.strictEqual(v.cutoff.earliestUnknown, whole.cutoff.earliestUnknown);
+    assert.ok(v.api.notes.some((n) => n.includes('4/') && n.includes('not scored')), v.api.notes.join());
+  });
+
+  it('do not lower the capability rate, and wrong answers still do', () => {
+    const lost = verifyReport(report(['crt', 'code_trace', 'knights_knaves']), dataset);
+    assert.strictEqual(lost.capRatio, 1);
+    assert.ok(!lost.capDowngrade);
+    const wrong = report([]);
+    Object.assign(wrong.runs[0].answers, { crt: '1', code_trace: '2', knights_knaves: 'both' });
+    assert.ok(verifyReport(wrong, dataset).capRatio < 0.8);
+  });
+
+  it('an empty answer without an error is still a missing answer', () => {
+    const r = report([]);
+    for (const id of events) r.runs[0].answers[id] = '';
+    const v = verifyReport(r, dataset);
+    assert.ok(v.knowledge.filter((k) => events.includes(k.id)).every((k) => !k.failed && !k.known));
+    assert.ok(v.identityMismatch || v.requestedMismatch);
+  });
+
+  it('no capability answer at all is "no result", not "downgraded"', () => {
+    const v = verifyReport(report(Object.keys(CORRECT_CAPABILITY)), dataset);
+    assert.ok(!v.capDowngrade);
+    assert.match(v.capLabel, /no result/);
+  });
+});

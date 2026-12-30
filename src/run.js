@@ -8,6 +8,7 @@ import { appendHistory, historyRecord, vendorChangeLines } from './history.js';
 import { historyChangeHint } from './vendor-changes.js';
 import { renderHtml } from './html.js';
 import { runIq, scoreIq, renderIq, iqJson, iqHistoryRecord, appendIqHistory, randomSeed, IQ_LEVELS, requestExtras } from './iq.js';
+import { TOOLS } from './local.js';
 import { parseNotify, notifyRound } from './notify.js';
 import { BASELINE_DIR, badgeOf, LABEL as ANCHOR_LABEL, checkAndRecord, checkJson, currentAnchor, lineFile, loadLine, renderCheck, validName } from './baseline.js';
 
@@ -59,6 +60,7 @@ export function loadConfig(raw) {
     if (names.has(ep.name)) return { error: `config: duplicate endpoint name "${ep.name}"` };
     names.add(ep.name);
     if (!ep.baseUrl || !ep.model) return { error: `config endpoints[${i}] (${ep.name}): "baseUrl" and "model" are required` };
+    if (ep.keyFrom != null && !Object.hasOwn(TOOLS, String(ep.keyFrom))) return { error: `config endpoints[${i}] (${ep.name}): "key_from" must be one of ${Object.keys(TOOLS).join(', ')}` };
     if (ep.iq && typeof ep.iq === 'object' && ep.iq.level && !IQ_LEVELS.includes(ep.iq.level)) return { error: `config endpoints[${i}] (${ep.name}): iq.level must be one of ${IQ_LEVELS.join(', ')}` };
     if (ep.anchor != null && !validName(ep.anchor)) return { error: `config endpoints[${i}] (${ep.name}): "anchor" must be the name of an anchor made with ccfp baseline pin` };
     endpoints.push(ep);
@@ -186,7 +188,7 @@ export async function runOnce(raw, { configDir = '.', env = process.env, fetchIm
         if (!line) throw new Error(`no anchor "${ep.anchor}" in ${dir}`);
         const want = currentAnchor(line).params.protocol;
         if (want !== params.protocol) throw new Error(`the anchor uses --api ${want}, this endpoint ${params.protocol}`);
-        const res = await checkAndRecord({ dir, name: ep.anchor, subject: { baseUrl: params.baseUrl, model: params.model, apiKey: params.apiKey, concurrency: params.concurrency, timeoutMs: Math.max(300000, params.timeoutMs), retries: ep.retries, fetchImpl } });
+        const res = await checkAndRecord({ dir, name: ep.anchor, subject: { baseUrl: params.baseUrl, model: params.model, apiKey: params.apiKey, auth: params.auth, concurrency: params.concurrency, timeoutMs: Math.max(300000, params.timeoutMs), retries: ep.retries, fetchImpl } });
         const amd = renderCheck(res, { name: ep.anchor });
         fs.writeFileSync(`${base}.anchor.md`, amd, 'utf-8');
         if (settings.html) fs.writeFileSync(`${base}.anchor.html`, renderHtml(amd, { title: `ccfp baseline · ${ep.name}`, badge: badgeOf(res.verdict) }), 'utf-8');

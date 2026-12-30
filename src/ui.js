@@ -11,6 +11,7 @@ import { numbersOf, runIdentify } from './identify.js';
 import { IDENTIFY_MESSAGES, gradeReplies, identifyAll, identifyParams } from './identify-cli.js';
 import { HISTORY_FILE, badgeFor, describe, readCheck, renderIdentify, saveCheck } from './identify-report.js';
 import { getLibrary } from './library.js';
+import { TOOLS, findTools, keyFromTool } from './local.js';
 import { notifyRound, resolveSink } from './notify.js';
 import { PROTOCOLS, apiKeyFor } from './probe.js';
 import { endpointName, loadConfig, normalizeKeys, parseInterval } from './run.js';
@@ -104,7 +105,7 @@ export function createApp({ configFile = 'ccfp.config.json', source, lang = 'zh'
   }
 
   const outDirOf = (c) => path.resolve(dir, c.settings.outDir);
-  const keyState = (ep) => (keys[ep.name] ? 'memory' : apiKeyFor(String(ep.api || 'openai').toLowerCase(), ep.apiKeyEnv, env) ? 'env' : 'missing');
+  const keyState = (ep) => (keys[ep.name] ? 'memory' : ep.keyFrom ? (keyFromTool(ep.keyFrom, ep.baseUrl, { env }).key ? 'tool' : 'missing') : apiKeyFor(String(ep.api || 'openai').toLowerCase(), ep.apiKeyEnv, env) ? 'env' : 'missing');
 
   function saveEndpoint(b) {
     const { raw, error } = readRaw();
@@ -118,6 +119,7 @@ export function createApp({ configFile = 'ccfp.config.json', source, lang = 'zh'
     if (/[?&][^=]*(?:key|token)=/i.test(value.base_url) || /\/\/[^/]*@/.test(value.base_url)) throw new Refused(400, '接口地址里带了 key。key 请填在下面，不会写进文件。', 'the base URL contains a key. Enter the key below instead; it is not written to the file.');
     if (!value.model) throw new Refused(400, '要填型号', 'enter a model');
     if (!PROTOCOLS.includes(value.api)) throw new Refused(400, '不支持这个协议', 'unknown protocol');
+    if (b.key_from && !Object.hasOwn(TOOLS, String(b.key_from))) throw new Refused(400, '不认识这个工具', 'unknown tool');
     if (value.api_key_env && !/^[A-Za-z_][A-Za-z0-9_]*$/.test(value.api_key_env)) throw new Refused(400, '“环境变量”要填变量名，不是 key 本身', 'enter the NAME of an environment variable, not the key itself');
     if (!value.name) value.name = endpointName({ baseUrl: value.base_url, model: value.model }, raw.endpoints.length);
     if (names.some((n, i) => n === value.name && i !== at)) throw new Refused(400, `已经有叫“${value.name}”的端点`, `there is already an endpoint called "${value.name}"`);
@@ -131,6 +133,9 @@ export function createApp({ configFile = 'ccfp.config.json', source, lang = 'zh'
       if (v && !(k === 'api' && v === 'openai' && !(spelled in old) && !inherited)) next[spelled] = v;
       else if (!v) delete next[spelled];
     }
+    // the key of a coding tool, until another source of the key is entered
+    if (b.key_from) next.key_from = b.key_from;
+    else if (value.api_key_env || text(b.key)) { delete next.key_from; delete next.keyFrom; }
     if (b.identify === false) next.identify = false;
     else delete next.identify;
     if (at >= 0) raw.endpoints[at] = next;
@@ -230,8 +235,11 @@ export function createApp({ configFile = 'ccfp.config.json', source, lang = 'zh'
 
   function checkOnce(b) {
     const key = text(b.key);
-    if (!key) throw new Refused(400, '要填 API key（只用这一次，不保存）', 'enter an API key (used once, not saved)');
-    const { error, params } = identifyParams({ baseUrl: text(b.base_url), model: text(b.model), expect: text(b.expect) || undefined, api: text(b.api) || 'openai', apiKeyEnv: 'KEY', reasoningEffort: text(b.reasoning_effort) || undefined, rounds: b.rounds, anyway: b.anyway === true, lang }, { KEY: key });
+    const tool = b.local ? findTools({ env }).find((x) => x.tool === b.local) : null;
+    if (b.local && !tool?.ready) throw new Refused(400, tool ? `${tool.label}：${tool.problem.zh}` : '找不到这个工具的设置', tool ? `${tool.label}: ${tool.problem.en}` : 'no settings of this tool');
+    if (!tool && !key) throw new Refused(400, '要填 API key（只用这一次，不保存）', 'enter an API key (used once, not saved)');
+    const source = tool ? { baseUrl: tool.base_url, api: tool.api, keyFrom: tool.tool } : { baseUrl: text(b.base_url), api: text(b.api) || 'openai', apiKeyEnv: 'KEY' };
+    const { error, params } = identifyParams({ ...source, model: text(b.model) || tool?.model, expect: text(b.expect) || undefined, reasoningEffort: text(b.reasoning_effort) || undefined, rounds: b.rounds, anyway: b.anyway === true, lang }, tool ? env : { KEY: key });
     if (error) throw new Refused(400, error, error);
     if (!/^https?:\/\//i.test(params.baseUrl)) throw new Refused(400, '接口地址要以 http:// 或 https:// 开头', 'the base URL must start with http:// or https://');
     const item = { name: null, state: 'waiting' };
@@ -339,6 +347,7 @@ export function createApp({ configFile = 'ccfp.config.json', source, lang = 'zh'
           expect: e.expect || null,
           reasoning_effort: e.reasoningEffort || null,
           api_key_env: e.apiKeyEnv || null,
+          key_from: e.keyFrom ? TOOLS[e.keyFrom] : null,
           identify: e.identify !== false,
           key: keyState(e),
           last,
@@ -378,6 +387,8 @@ export function createApp({ configFile = 'ccfp.config.json', source, lang = 'zh'
 
   const routes = {
     'GET /api/state': () => state(),
+    // what the coding tools on this computer use; `key` is not part of the JSON
+    'GET /api/local': () => ({ tools: findTools({ env }) }),
     'GET /api/models': async () => ({ models: (await library()).models }),
     'GET /api/challenges': () => ({ challenges: generateChallenges(3).map(({ prompt, expected_count }) => ({ prompt, expected_count })) }),
     'POST /api/grade': async (b) => {

@@ -84,7 +84,7 @@ const pause = (ms, signal) => new Promise((resolve) => {
 
 // One request, up to `retries` more on 429, 5xx and network errors. `timeoutMs` is the longest silence, not the total.
 // `onText(text)` sees the visible text grow; returning false from it ends the reply early (the model keeps writing).
-export async function callStream({ protocol, url, apiKey, stream = true, retries = 2, timeoutMs = 120000, fetchImpl = fetch, signal, onText, wait = 1500, ...rest }) {
+export async function callStream({ protocol, url, apiKey, auth, stream = true, retries = 2, timeoutMs = 120000, fetchImpl = fetch, signal, onText, wait = 1500, ...rest }) {
   const started = Date.now();
   const hide = (s) => (apiKey ? String(s).replaceAll(apiKey, '***') : String(s));
   let error = null;
@@ -107,7 +107,7 @@ export async function callStream({ protocol, url, apiKey, stream = true, retries
       if (streaming && protocol !== 'gemini') body.stream = true;
       if (streaming && protocol === 'openai') body.stream_options = { include_usage: true };
       const sent = Date.now();
-      const res = await fetchImpl(streaming ? streamUrl(protocol, url) : url, { method: 'POST', headers: headers(protocol, apiKey), body: JSON.stringify(body), signal: abort.signal });
+      const res = await fetchImpl(streaming ? streamUrl(protocol, url) : url, { method: 'POST', headers: headers(protocol, apiKey, auth), body: JSON.stringify(body), signal: abort.signal });
       if (!res.ok) {
         const text = await res.text();
         error = `HTTP ${res.status}: ${hide(text).slice(0, 200)}`;

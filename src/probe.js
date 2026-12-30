@@ -3,6 +3,7 @@ import { loadDataset, probeSet } from './init.js';
 import { verifyReport, emitVerdict, readJsonFile } from './verify.js';
 import { appendHistory, historyRecord } from './history.js';
 import { historyChangeHint } from './vendor-changes.js';
+import { keyFromTool } from './local.js';
 import { AUDIO_PROMPT, audioPart, beepClip, buildAudioTasks, answerNumber, wav } from './audio.js';
 
 // `ccfp probe`: send every probe straight to an OpenAI-compatible, Anthropic or Gemini endpoint (one fresh
@@ -181,12 +182,14 @@ export function requestBody(protocol, { model, system, prompt, maxTokens, temper
   return extra ? { ...body, ...extra } : body;
 }
 
-export function headers(protocol, apiKey) {
+// auth 'bearer': Anthropic requests with an Authorization header, as Claude Code sends ANTHROPIC_AUTH_TOKEN
+export function headers(protocol, apiKey, auth = null) {
   const h = { 'content-type': 'application/json' };
   if (protocol === 'gemini') {
     h['x-goog-api-key'] = apiKey;
   } else if (protocol === 'anthropic') {
-    h['x-api-key'] = apiKey;
+    if (auth === 'bearer') h.authorization = `Bearer ${apiKey}`;
+    else h['x-api-key'] = apiKey;
     h['anthropic-version'] = '2023-06-01';
   } else {
     h.authorization = `Bearer ${apiKey}`;
@@ -197,7 +200,7 @@ export function headers(protocol, apiKey) {
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 export async function callModel(opts) {
-  const { protocol, url, apiKey, retries = 2, timeoutMs = 120000, fetchImpl = fetch } = opts;
+  const { protocol, url, apiKey, auth, retries = 2, timeoutMs = 120000, fetchImpl = fetch } = opts;
   const started = Date.now();
   let lastError = null;
   for (let attempt = 0; attempt <= retries; attempt++) {
@@ -205,7 +208,7 @@ export async function callModel(opts) {
     try {
       const res = await fetchImpl(url, {
         method: 'POST',
-        headers: headers(protocol, apiKey),
+        headers: headers(protocol, apiKey, auth),
         body: JSON.stringify(requestBody(protocol, opts)),
         signal: AbortSignal.timeout(timeoutMs)
       });
@@ -247,7 +250,7 @@ async function pool(tasks, concurrency) {
 
 export async function runProbe(options) {
   const {
-    baseUrl, model, apiKey, protocol = 'openai', lang = 'en', quick = false, runs = 1, canary = 3,
+    baseUrl, model, apiKey, auth, protocol = 'openai', lang = 'en', quick = false, runs = 1, canary = 3,
     concurrency = 4, maxTokens, temperature, timeoutMs, retries, fetchImpl, onProgress, audio = false, audioSeed
   } = options;
   if (audio && protocol !== 'responses') throw new Error('--audio needs --api responses / --audio 需要 --api responses');
@@ -255,7 +258,7 @@ export async function runProbe(options) {
   const set = probeSet(dataset, quick ? 'quick' : 'full');
   const url = endpointUrl(protocol, baseUrl, model);
   const system = SYSTEM[lang] || SYSTEM.en;
-  const call = (prompt, parts) => callModel({ protocol, url, apiKey, model, system, prompt, parts, maxTokens, temperature, timeoutMs, retries, fetchImpl });
+  const call = (prompt, parts) => callModel({ protocol, url, apiKey, auth, model, system, prompt, parts, maxTokens, temperature, timeoutMs, retries, fetchImpl });
   const prompt = (q) => q[`prompt_${lang}`] || q.prompt_en;
 
   const groups = [
@@ -340,7 +343,10 @@ export function probeParams(options, env = process.env) {
     return { error: en ? 'Error: --base-url and --model are required' : '错误: 必须提供 --base-url 和 --model' };
   }
   const keyEnv = options.apiKeyEnv || 'CCFP_API_KEY';
-  const apiKey = apiKeyFor(protocol, keyEnv, env);
+  // "key_from" in a config file: the key that Claude Code, Codex or Gemini CLI uses for this address
+  const tool = options.keyFrom ? keyFromTool(options.keyFrom, options.baseUrl, { env }) : null;
+  if (tool?.error) return { error: en ? `Error: ${tool.error.en}` : `错误: ${tool.error.zh}` };
+  const apiKey = tool ? tool.key : apiKeyFor(protocol, keyEnv, env);
   if (!apiKey) {
     return {
       error: en
@@ -357,6 +363,7 @@ export function probeParams(options, env = process.env) {
       baseUrl: options.baseUrl,
       model: options.model,
       apiKey,
+      auth: tool?.auth || undefined,
       protocol,
       lang,
       quick: !!options.quick,

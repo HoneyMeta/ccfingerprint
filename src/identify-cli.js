@@ -6,6 +6,7 @@ import { MAX_ROUNDS, buildReport, rescore, runIdentify } from './identify.js';
 import { HISTORY_FILE, badgeFor, checkRecord, describe, identifyEvents, identifyLine, percent, renderIdentify, saveCheck } from './identify-report.js';
 import { requestExtras } from './iq.js';
 import { getLibrary } from './library.js';
+import { TOOLS, findTool, findTools } from './local.js';
 import { notifyRound } from './notify.js';
 import { probeParams } from './probe.js';
 import { loadConfig, parseInterval, readConfig } from './run.js';
@@ -32,6 +33,7 @@ export function identifyParams(options, env = process.env) {
       baseUrl: params.baseUrl,
       model: params.model,
       apiKey: params.apiKey,
+      auth: params.auth,
       protocol: params.protocol,
       lang: params.lang,
       expect: options.expect || undefined,
@@ -59,7 +61,7 @@ export async function identifyAll(raw, { configDir = '.', env = process.env, lib
     if (only ? !only.includes(ep.name) : ep.identify === false) continue;
     const key = keys[ep.name];
     // a max_tokens set for the short answers of `ccfp probe` would cut 300 numbers off
-    const { error, params } = identifyParams({ ...ep, ...(key ? { apiKeyEnv: 'KEY' } : {}), lang: overrides.lang || ep.lang || settings.lang, rounds: overrides.rounds || ep.rounds, stream: overrides.stream === false ? false : ep.stream, anyway: overrides.anyway, maxTokens: ep.maxTokens && Math.max(8192, Number(ep.maxTokens) || 0) }, key ? { KEY: key } : env);
+    const { error, params } = identifyParams({ ...ep, ...(key ? { apiKeyEnv: 'KEY', keyFrom: undefined } : {}), lang: overrides.lang || ep.lang || settings.lang, rounds: overrides.rounds || ep.rounds, stream: overrides.stream === false ? false : ep.stream, anyway: overrides.anyway, maxTokens: ep.maxTokens && Math.max(8192, Number(ep.maxTokens) || 0) }, key ? { KEY: key } : env);
     if (error) {
       results.push({ name: ep.name, error });
       onResult(results.at(-1));
@@ -98,6 +100,33 @@ export function renderAll(round, lang) {
   L.push('');
   for (const x of round.results.filter((r) => r.result?.verdict === 'mismatch')) L.push(`- ${x.name}: ${describe(x.result, lang).lines.join(' ')}`);
   return L.join('\n');
+}
+
+// ---------- the coding tools on this computer ----------
+
+// The endpoints that Claude Code, Codex and Gemini CLI use now, as a config: { raw } or { params } for one of them.
+function localEndpoints(options, { env, lang }) {
+  const en = lang === 'en';
+  const t = (zh, e) => (en ? e : zh);
+  const one = options.local === true ? null : String(options.local).toLowerCase();
+  if (one && !Object.hasOwn(TOOLS, one)) return { error: t(`错误: --local 后面只能写 ${Object.keys(TOOLS).join('、')}，或者什么都不写`, `Error: --local takes ${Object.keys(TOOLS).join(', ')}, or nothing for all of them`) };
+  const tools = one ? [findTool(one, { env })].filter(Boolean) : findTools({ env });
+  if (!tools.length) return { error: t(`错误: 没找到 ${one ? TOOLS[one] : Object.values(TOOLS).join('、')} 的设置。`, `Error: no settings of ${one ? TOOLS[one] : Object.values(TOOLS).join(', ')} found.`) };
+  const say = (x) => (en ? x.en : x.zh);
+  for (const x of tools) {
+    if (options.model && tools.filter((o) => o.ready).length === 1 && x.ready) Object.assign(x, { model: options.model, model_note: null });
+    const more = x.problem || x.model_note;
+    console.error(`${x.ready ? '→' : '·'} ${x.label}: ${[x.base_url, x.model].filter(Boolean).join('  ')}${more ? `\n  ${say(more)}` : ''}`);
+  }
+  const ready = tools.filter((x) => x.ready);
+  if (!ready.length) return { error: t('错误: 没有能检测的接口。', 'Error: nothing to check.') };
+  if (options.model && ready.length > 1) return { error: t('错误: 找到了不止一个工具，--model 要和 --local <工具名> 一起用。', 'Error: more than one tool found; use --model together with --local <tool>.') };
+  const nameless = ready.find((x) => !x.model);
+  if (nameless) return { error: t(`错误: ${nameless.label} 的设置里没写型号，加上 --local ${nameless.tool} --model <型号>。`, `Error: the settings of ${nameless.label} name no model; add --local ${nameless.tool} --model <id>.`) };
+  const endpoints = ready.map((x) => ({ name: x.label, base_url: x.base_url, api: x.api, model: x.model, key_from: x.tool }));
+  if (endpoints.length > 1) return { raw: { lang, endpoints } };
+  const { base_url: baseUrl, key_from: keyFrom, api, model } = endpoints[0];
+  return identifyParams({ ...options, lang, baseUrl, api, model, keyFrom }, env);
 }
 
 // ---------- pasted replies ----------
@@ -180,9 +209,9 @@ export async function identify(options, { env = process.env, fetchImpl, load = g
     if (!samples.some((s) => s.answer)) return fail(en ? 'Error: no replies in this file. Create it with "ccfp identify --sheet" and paste the replies under the "Reply" headings.' : '错误: 文件里没有回复。先用 “ccfp identify --sheet” 生成，再把回复粘到“回复”下面。');
     ready = { samples };
   } else if (!options.list) {
-    const { error, params } = identifyParams({ ...options, lang }, env);
+    const { error, params, raw } = options.local ? localEndpoints(options, { env, lang }) : identifyParams({ ...options, lang }, env);
     if (error) return fail(error);
-    ready = { params };
+    ready = raw ? { raw } : { params };
   }
   const every = options.every ? parseInterval(options.every) : null;
   if (options.every && !every) return fail(en ? 'Error: --every needs an interval like 1h, 6h or 1d' : '错误: --every 需要时间间隔，例如 1h、6h、1d');
@@ -216,7 +245,7 @@ export async function identify(options, { env = process.env, fetchImpl, load = g
     for (let n = 1; n <= times; n++) {
       if (every) console.error(`\n[${new Date().toISOString()}] ${words === 'en' ? 'round' : '第'} ${n}${words === 'en' ? '' : ' 轮'}`);
       if (n > 1) library = await load({ source: options.library }).catch(() => library);
-      last = await identifyAll(ready.raw, { configDir: path.dirname(path.resolve(options.config)), env, library, fetchImpl, origin: every ? 'patrol' : 'cli', overrides: { outDir: options.outDir && path.resolve(options.outDir), lang: options.lang, rounds: options.rounds, stream: options.stream, anyway: options.anyway }, log: (m) => console.error(m) });
+      last = await identifyAll(ready.raw, { configDir: options.config ? path.dirname(path.resolve(options.config)) : '.', env, library, fetchImpl, origin: every ? 'patrol' : 'cli', overrides: { outDir: options.outDir && path.resolve(options.outDir), lang: options.lang, rounds: options.rounds, stream: options.stream, anyway: options.anyway }, log: (m) => console.error(m) });
       if (last.error) return fail(last.error);
       if (options.json) console.log(JSON.stringify({ tool: 'ccfingerprint', kind: 'identify', at: last.at, out_dir: last.outDir, endpoints: last.results.map((x) => (x.record ? x.record : { name: x.name, error: x.error })) }, null, 2));
       else console.log(`\n${renderAll(last, words)}`);
@@ -225,7 +254,8 @@ export async function identify(options, { env = process.env, fetchImpl, load = g
       process.exitCode = last.errors || undelivered ? 1 : options.failOnMismatch && last.results.some((x) => x.result?.verdict === 'mismatch') ? 2 : 0;
       if (n < times) await new Promise((r) => setTimeout(r, every));
     }
-    console.error(words === 'en' ? `Details and history are in ${last.outDir}; "ccfp ui --config ${options.config}" shows them.` : `详情和历史在 ${last.outDir}，用 “ccfp ui --config ${options.config}” 查看。`);
+    const show = `ccfp ui${options.config ? ` --config ${options.config}` : ''}`;
+    console.error(words === 'en' ? `Details and history are in ${last.outDir}; "${show}" shows them.` : `详情和历史在 ${last.outDir}，用 “${show}” 查看。`);
     return last;
   }
 

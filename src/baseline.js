@@ -209,7 +209,7 @@ export async function checkAnchor({ line, subject, history = [], rounds = 1, see
     throw new Error(`当前版本的出题器（${generator}）与锚点的（${p.generator}，ccfp ${anchor.ccfp}）不同，结果不可比：请用 --repin 重新录制，或换回 ccfp ${anchor.ccfp} / this ccfp generates other tasks (${generator}) than the anchor was pinned with (${p.generator}, ccfp ${anchor.ccfp}): pin again with --repin, or check with ccfp ${anchor.ccfp}`);
   }
   const params = {
-    baseUrl: subject.baseUrl, apiKey: subject.apiKey, model: subject.model || p.model, protocol: p.protocol, lang: p.lang, level: p.level,
+    baseUrl: subject.baseUrl, apiKey: subject.apiKey, auth: subject.auth, model: subject.model || p.model, protocol: p.protocol, lang: p.lang, level: p.level,
     reasoningEffort: p.reasoning_effort || undefined, thinkingBudget: p.thinking_budget || undefined, maxTokens: p.max_tokens || undefined,
     fetchImpl: subject.fetchImpl, retries: subject.retries, concurrency: subject.concurrency, timeoutMs: subject.timeoutMs
   };
@@ -562,7 +562,7 @@ export async function baselineCheck(options) {
     const rounds = positive(options.rounds, 1);
     result = await checkAndRecord({
       dir, name: options.name, rounds,
-      subject: { baseUrl: params.baseUrl, model: params.model, apiKey: params.apiKey, concurrency: params.concurrency, timeoutMs: params.timeoutMs },
+      subject: { baseUrl: params.baseUrl, model: params.model, apiKey: params.apiKey, auth: params.auth, concurrency: params.concurrency, timeoutMs: params.timeoutMs },
       onProgress: (i, n, r) => console.error(en ? `checking ${i}/${n} · hard tasks ${countOf([r]).hard.join('/')}` : `检查 ${i}/${n} · 本轮难题 ${countOf([r]).hard.join('/')}`)
     });
     if (options.community && result.record.usable) {

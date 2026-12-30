@@ -99,6 +99,7 @@ program
   .option('--timeout <seconds>', 'Longest silence within a request', '300')
   .option('--no-stream', 'Ask for plain replies instead of a stream / 不用流式')
   .option('--anyway', 'Also check a model that is not in the library / 型号不在参考库里也照测', false)
+  .option('--local [tool]', 'Check what Claude Code, Codex and Gemini CLI use on this computer: address, model and key come from their settings. Or only one: claude-code, codex, gemini-cli / 检测本机这些工具正在用的接口，不用填地址和 key')
   .option('--config <file>', 'Check every endpoint in this ccfp run / watch config file / 检测配置文件里的所有端点')
   .option('--every <interval>', 'With --config: repeat every 1h, 6h, 1d … and tell the groups under "notify" / 定时重复')
   .option('--times <n>', 'With --every: stop after n rounds')

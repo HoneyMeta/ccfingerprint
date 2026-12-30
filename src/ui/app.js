@@ -32,6 +32,9 @@ const WORDS = {
     allEndpoints: '全部端点', unnamed: '临时检测', allVerdicts: '全部结论', time: '时间', endpoint: '端点', verdict: '结论', from: '来源', origin: { ui: '网页', cli: '命令行', patrol: '巡检', paste: '贴回复' }, loadMore: '再看 50 条', noHistory: '还没有检测记录', noHits: '没有符合条件的记录', total: (n) => `共 ${n} 条`, saved: (p) => `记录保存在 ${p}`,
     newEndpoint: '加端点', editEndpoint: '编辑端点', name: '名字', nameHint: '不填就用“域名-型号”', keyEnv: '放 key 的环境变量', keyEnvHint: '配置文件里只写变量名。不填就用 CCFP_API_KEY', keyPaste: '或者临时填 key', keyPasteHint: '只留在内存里，关掉 ccfp ui 就没了', keyKept: '已经临时填过，留空就继续用', joins: '参加指纹检测和巡检',
     confirmDelete: (n) => `从配置文件里删掉“${n}”？检测历史会保留。`, verdicts: { match: '一致', near: '版本分不清', mismatch: '疑似换了模型', unclear: '认不出', unsupported: '测不了', named: '最像', failed: '检测失败' },
+    localTools: '本机工具', localMain: '检测本机正在用的接口', localTitle: '本机工具正在用的接口', localLead: '从 Claude Code、Codex、Gemini CLI 的用户设置里读出地址、型号和 key，不用自己填。key 只发给设置里的那个地址，不显示，也不写进文件。',
+    localNone: '没找到 Claude Code、Codex 或 Gemini CLI 的设置。可以自己填地址来测。', localReady: '可以测', localNot: '测不了', localModel: '型号（要测的是哪个，就填哪个）', added: (n) => `已加到总览：${n}`, fromTool: (n) => `${n} 的设置`, toolKey: (n) => `现在用的是 ${n} 设置里的 key；这里填了别的，就改用别的`, toolGone: (n) => `${n} 现在用的不是这个地址了，或者设置里没有 key。`,
+    share: '存成图片', shareTitle: '结果图片', shareName: '写上端点名字', copyImage: '复制图片', savePng: '下载 PNG', imageCopied: '图片已复制', cannotCopy: '浏览器不让复制图片，请用下载。', cardNote: '指纹只说明“像谁”，不能单独当证据', cardLib: (n, d) => `参考库 ${n} 个模型（${d}）`, cardAsked: (n, m) => `${m} 次请求，${n} 轮`, cardPasted: '贴回复检测',
     library: (n, d) => `参考库 ${n} 个模型 · ${d}`, libLoading: '参考库下载中…', libError: '参考库没加载上', theme: '切换深浅色', lang: 'EN', expired: '链接已失效', expiredText: '用终端里最新显示的地址打开。', offline: 'ccfp ui 已经停了。重新运行 ccfp ui，用新的地址打开。', configBad: '配置文件有问题，先修好它：', unknownModel: '参考库里没有这个型号，测了会硬套到别的名字上。', inLibrary: '参考库里有这个型号'
   },
   en: {
@@ -62,6 +65,9 @@ const WORDS = {
     allEndpoints: 'All endpoints', unnamed: 'Single checks', allVerdicts: 'All results', time: 'Time', endpoint: 'Endpoint', verdict: 'Result', from: 'From', origin: { ui: 'page', cli: 'command line', patrol: 'schedule', paste: 'pasted' }, loadMore: '50 more', noHistory: 'No checks yet', noHits: 'Nothing matches', total: (n) => `${n} in total`, saved: (p) => `Stored in ${p}`,
     newEndpoint: 'Add endpoint', editEndpoint: 'Edit endpoint', name: 'Name', nameHint: 'Default: host-model', keyEnv: 'Environment variable with the key', keyEnvHint: 'The config file holds only this name. Default: CCFP_API_KEY', keyPaste: 'Or enter the key for now', keyPasteHint: 'Kept in memory only, gone when ccfp ui stops', keyKept: 'Already entered; leave empty to keep it', joins: 'Include in fingerprint checks and the schedule',
     confirmDelete: (n) => `Remove "${n}" from the config file? Its history is kept.`, verdicts: { match: 'Match', near: 'Version unclear', mismatch: 'Probably another model', unclear: 'Not recognised', unsupported: 'Cannot check', named: 'Closest', failed: 'Failed' },
+    localTools: 'Local tools', localMain: 'Check what this computer uses', localTitle: 'Endpoints used by your tools', localLead: 'Address, model and key come from the user settings of Claude Code, Codex and Gemini CLI. A key goes only to the address it is stored with; it is not shown and not written to a file.',
+    localNone: 'No settings of Claude Code, Codex or Gemini CLI found. You can enter an address yourself.', localReady: 'Ready', localNot: 'Cannot check', localModel: 'Model (the one you want to check)', added: (n) => `Added to the overview: ${n}`, fromTool: (n) => `settings of ${n}`, toolKey: (n) => `Now taken from the settings of ${n}; enter another one to replace it`, toolGone: (n) => `${n} uses another address now, or its settings hold no key.`,
+    share: 'Save as image', shareTitle: 'Result as an image', shareName: 'Include the endpoint name', copyImage: 'Copy image', savePng: 'Download PNG', imageCopied: 'Image copied', cannotCopy: 'The browser does not allow copying images; download it instead.', cardNote: 'A fingerprint shows a resemblance and is no proof on its own', cardLib: (n, d) => `library of ${n} models (${d})`, cardAsked: (n, m) => `${m} requests, ${n} ${n === 1 ? 'round' : 'rounds'}`, cardPasted: 'pasted replies',
     library: (n, d) => `Library: ${n} models · ${d}`, libLoading: 'Downloading library…', libError: 'Library not loaded', theme: 'Light or dark', lang: '中文', expired: 'This link has expired', expiredText: 'Open the address that the terminal shows.', offline: 'ccfp ui has stopped. Start it again and open the new address.', configBad: 'The config file has a problem; fix it first:', unknownModel: 'Not in the library: a check would give it another model\'s name.', inLibrary: 'In the library'
   }
 };
@@ -232,17 +238,162 @@ function resultView(r, buttons = []) {
         x.samples.some((s) => s.numbers.length) ? strip(x.samples.flatMap((s) => s.numbers)) : h('p', { class: 'small muted' }, x.samples.find((s) => s.error)?.error || w.noNumbers))),
       all.length > 0 && h('div', { class: 'scale' }, h('span', null, '1'), h('span', null, '355')))),
     all.length > 0 && numberMap(all),
-    h('div', { class: 'row' }, buttons, r.id && h('button', { onclick: act(() => saveHtml(r)) }, w.saveHtml)));
+    h('div', { class: 'row' }, buttons, r.ranking.length > 0 && h('button', { onclick: () => shareDialog(r) }, w.share), r.id && h('button', { onclick: act(() => saveHtml(r)) }, w.saveHtml)));
 }
 
 async function saveHtml(r) {
   const { html } = await api(`report?id=${r.id}&lang=${lang}`);
-  const url = URL.createObjectURL(new Blob([html], { type: 'text/html' }));
-  const a = h('a', { href: url, download: `ccfp-${r.id}.html` });
+  download(new Blob([html], { type: 'text/html' }), `ccfp-${r.id}.html`);
+}
+function download(blob, name) {
+  const url = URL.createObjectURL(blob);
+  const a = h('a', { href: url, download: name });
   document.body.append(a);
   a.click();
   a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 30000);
+}
+
+// ---------- a result as a picture ----------
+
+// Drawn in the colours of the page. The address of the endpoint is never on it, its name only on request.
+function resultCard(r, named) {
+  const css = getComputedStyle(document.documentElement);
+  const color = (n) => css.getPropertyValue(`--${n}`).trim();
+  const sans = getComputedStyle(document.body).fontFamily;
+  const mono = color('mono');
+  const tone = toneOf(r.verdict, r.evidence);
+  const tint = { ok: 'ok', bad: 'bad', warn: 'warn' }[tone];
+  const [W, P] = [720, 36];
+  const canvas = document.createElement('canvas');
+  const c = canvas.getContext('2d');
+  const font = (size, weight = 400, family = sans) => { c.font = `${weight} ${size}px ${family}`; };
+  const text = (s, x, y, name = 'fg', align = 'left') => { c.fillStyle = color(name); c.textAlign = align; c.fillText(s, x, y); };
+  const fit = (s, width) => {
+    if (c.measureText(s).width <= width) return s;
+    while (s && c.measureText(`${s}…`).width > width) s = s.slice(0, -1);
+    return `${s}…`;
+  };
+  const wrap = (s, width) => {
+    const lines = [''];
+    for (const part of s.match(/[\u2e80-\u9fff\uff00-\uffef]|[^\s\u2e80-\u9fff\uff00-\uffef]+|\s+/g) || []) {
+      if (lines.at(-1) && c.measureText(lines.at(-1) + part).width > width) lines.push('');
+      lines[lines.length - 1] += lines.at(-1) ? part : part.trimStart();
+    }
+    return lines;
+  };
+  const draw = () => {
+    let y = 34;
+    c.fillStyle = color('blue');
+    for (const [x, b] of [[0, 3], [5, 1], [8, 4], [14, 1], [17, 2], [22, 1], [25, 1]]) c.fillRect(P + x, y, b, 22);
+    font(17, 700, mono);
+    text('ccfp', P + 36, y + 17);
+    font(13);
+    text(fullTime(r.at), W - P, y + 16, 'muted', 'right');
+    y += 62;
+    font(27, 700);
+    const head = wrap(r.words[lang].head, W - 2 * P - 62);
+    c.fillStyle = color(tint ? `${tint}-bg` : 'code');
+    c.beginPath();
+    c.arc(P + 22, y + 2, 22, 0, 7);
+    c.fill();
+    c.save();
+    c.translate(P + 9, y - 11);
+    c.scale(26 / 24, 26 / 24);
+    c.strokeStyle = color(tint || 'muted');
+    Object.assign(c, { lineWidth: 2.6, lineCap: 'round', lineJoin: 'round' });
+    c.stroke(new Path2D(ICON[tone] || ICON.none));
+    c.restore();
+    head.forEach((l, i) => text(l, P + 62, y + 12 + i * 36));
+    y += head.length * 36 + 22;
+    const rows = [named && r.name && [w.endpoint, r.name], r.claim && [w.ordered, r.claim.id], r.ranking[0] && [w.closest, `${r.suspect?.name || r.ranking[0].name}  ${percent(r.ranking[0].p)}`]].filter(Boolean);
+    font(15);
+    const label = Math.max(...rows.map(([k]) => c.measureText(k).width)) + 18;
+    for (const [k, v] of rows) {
+      font(15);
+      text(k, P, y, 'muted');
+      font(15, 600, mono);
+      text(fit(v, W - 2 * P - label), P + label, y);
+      y += 27;
+    }
+    y += 12;
+    const list = r.ranking.slice(0, 4);
+    font(13.5, 400, mono);
+    const names = Math.min(270, Math.max(...list.map((x) => c.measureText(x.name).width)) + 14);
+    for (const x of list) {
+      font(13.5, 400, mono);
+      text(fit(x.name, names - 14), P, y + 12);
+      c.fillStyle = color('cell');
+      c.fillRect(P + names, y, W - 2 * P - names - 58, 15);
+      c.fillStyle = color('blue');
+      c.fillRect(P + names, y, (W - 2 * P - names - 58) * (x.p || 0), 15);
+      text(percent(x.p), W - P, y + 12, 'fg', 'right');
+      y += 25;
+    }
+    const n = tally(r.rounds.flatMap((x) => x.samples.flatMap((s) => s.numbers)));
+    const max = Math.max(...n);
+    if (max) {
+      y += 14;
+      c.fillStyle = color('code');
+      c.fillRect(P, y, W - 2 * P, 44);
+      const step = (W - 2 * P) / 355;
+      c.fillStyle = color('fg');
+      n.forEach((k, v) => {
+        if (!k) return;
+        c.globalAlpha = 0.12 + 0.88 * (k / max);
+        c.fillRect(P + (v - 1) * step, y, step * 1.04, 44);
+      });
+      c.globalAlpha = 1;
+      font(11, 400, mono);
+      text('1', P, y + 59, 'muted');
+      text('355', W - P, y + 59, 'muted', 'right');
+      y += 66;
+    }
+    y += 16;
+    c.fillStyle = color('line');
+    c.fillRect(P, y, W - 2 * P, 1);
+    y += 26;
+    font(13);
+    text([r.source === 'api' ? w.cardAsked(r.rounds.length, r.usage.requests) : w.cardPasted, w.cardLib(r.library.models, String(r.library.built_at).slice(0, 10))].join(' · '), P, y, 'muted');
+    y += 22;
+    text(w.cardNote, P, y, 'muted');
+    font(13, 600, mono);
+    text('github.com/HoneyMeta/ccfingerprint', W - P, y, 'fg', 'right');
+    return y + 28;
+  };
+  const height = draw(); // once to measure, once for real
+  canvas.width = W * 2;
+  canvas.height = height * 2;
+  c.scale(2, 2);
+  c.fillStyle = color('card');
+  c.fillRect(0, 0, W, height);
+  draw();
+  return canvas;
+}
+
+function shareDialog(r) {
+  let canvas;
+  const box = h('div', { class: 'shot' });
+  const named = h('input', { type: 'checkbox', onchange: () => show() });
+  const show = () => {
+    canvas = resultCard(r, named.checked);
+    canvas.setAttribute('role', 'img');
+    canvas.setAttribute('aria-label', r.words[lang].head);
+    box.replaceChildren(canvas);
+  };
+  const blob = () => new Promise((ok) => canvas.toBlob(ok, 'image/png'));
+  show();
+  openDialog(w.shareTitle, [box, h('div', { class: 'bottom' },
+    r.name && h('label', { class: 'check start' }, named, w.shareName),
+    h('button', { onclick: act(async () => {
+      try {
+        await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob() })]);
+      } catch {
+        throw new Error(w.cannotCopy);
+      }
+      toast(w.imageCopied);
+    }) }, w.copyImage),
+    h('button', { class: 'main', onclick: act(async () => download(await blob(), `ccfp-${r.id || 'result'}.png`)) }, w.savePng))], { wide: true });
 }
 
 function progressView(job, item) {
@@ -286,6 +437,53 @@ const loadModels = () => models || api('models').then((r) => {
   return models;
 }).catch(() => null);
 
+// ---------- the coding tools on this computer ----------
+
+const noKeyTip = (e) => (e.key_from ? w.toolGone(e.key_from) : w.noKeyTip(e.api_key_env || 'CCFP_API_KEY'));
+
+// Add the endpoint of a tool; the config file only says where the key comes from.
+async function addTool(t) {
+  const names = state.endpoints.map((e) => e.name);
+  let name = t.label;
+  for (let n = 2; names.includes(name); n++) name = `${t.label} ${n}`;
+  await api('endpoint', { name, base_url: t.base_url, api: t.api, model: t.model, key_from: t.tool });
+  await poll();
+  toast(w.added(name));
+}
+
+async function toolsDialog() {
+  const { tools } = await api('local');
+  const rows = tools.map((t) => {
+    const model = h('input', { list: 'models', required: true, value: t.model || '' });
+    const picked = () => {
+      if (!model.reportValidity()) return null;
+      return { ...t, model: model.value.trim() };
+    };
+    return h('section', { class: 'card tool' },
+      h('div', { class: 'row' }, h('h3', null, t.label), h('span', { class: `pill push ${t.ready ? 'ok' : ''}` }, icon(t.ready ? 'ok' : 'none'), t.ready ? w.localReady : w.localNot)),
+      t.base_url && h('div', { class: 'mono small wrap' }, t.base_url),
+      !t.ready ? h('p', { class: 'small muted' }, t.problem[lang].replace(/^[a-z]/, (c) => c.toUpperCase())) : [
+        field(w.localModel, model, t.model_note ? t.model_note[lang] : modelHint(model)),
+        h('div', { class: 'row' },
+          h('button', { class: 'main', onclick: act(async () => {
+            const it = picked();
+            if (!it) return;
+            Object.assign(manual, { mode: 'api', which: '', result: null, error: null, local: it, job: (await api('check', { local: it.tool, model: it.model })).id });
+            d.close();
+            if (page() === 'check') render();
+            else location.hash = 'check';
+            await poll();
+          }) }, w.testOne),
+          h('button', { onclick: act(async () => {
+            const it = picked();
+            if (!it) return;
+            await addTool(it);
+          }) }, w.addThis))]);
+  });
+  const d = openDialog(w.localTitle, [h('p', { class: 'small muted' }, w.localLead), h('div', { class: 'stack tools-list' }, rows.length ? rows : h('p', null, w.localNone))]);
+  loadModels();
+}
+
 // ---------- overview ----------
 
 function endpointCard(e) {
@@ -295,7 +493,7 @@ function endpointCard(e) {
   const last = e.last;
   const tone = last ? toneOf(last.verdict, last.evidence) : 'none';
   return h('article', { class: 'card endpoint' },
-    h('div', { class: 'row' }, h('h3', null, e.name), e.key === 'missing' && h('span', { class: 'pill warn push', 'data-tip': w.noKeyTip(e.api_key_env || 'CCFP_API_KEY') }, icon('note'), w.noKey)),
+    h('div', { class: 'row' }, h('h3', null, e.name), e.key === 'missing' && h('span', { class: 'pill warn push', 'data-tip': noKeyTip(e) }, icon('note'), w.noKey)),
     item
       ? h('div', { class: 'row small' }, h('span', { class: 'spin' }), p ? w.running(p.round, p.rounds) : w.waiting, p && h('span', { class: 'mono push' }, `${p.samples.reduce((t, s) => t + s.count, 0)}/${p.samples.reduce((t, s) => t + s.expected, 0)}`))
       : h('div', { class: 'row' }, last ? h('span', { class: `pill ${tone}` }, icon(tone), w.verdicts[last.verdict]) : h('span', { class: 'pill' }, icon('none'), e.identify ? w.never : w.skipped), last && h('span', { class: 'muted small push' }, when(last.at))),
@@ -317,7 +515,7 @@ const overview = {
     const area = h('div', { class: 'area' });
     if (!list.length) {
       area.append(h('div', { class: 'empty' }, h('h2', null, w.emptyHead), h('p', null, w.emptyText), h('div', { class: 'row' },
-        h('button', { class: 'main', disabled: !!state.config.error, onclick: () => endpointDialog() }, w.addEndpoint), h('button', { onclick: () => { location.hash = 'check'; } }, w.check))));
+        h('button', { class: 'main', onclick: act(toolsDialog) }, w.localMain), h('button', { disabled: !!state.config.error, onclick: () => endpointDialog() }, w.addEndpoint), h('button', { onclick: () => { location.hash = 'check'; } }, w.check))));
     } else {
       const n = (f) => list.filter((e) => e.last && f(e.last.verdict)).length;
       const ok = n((v) => v === 'match' || v === 'near');
@@ -327,7 +525,7 @@ const overview = {
       const stat = (tone, value, label) => h('div', { class: tone }, h('b', null, value), h('span', null, tone && icon(tone), label));
       area.append(
         h('div', { class: 'head' }, h('div', null, h('h2', null, w.overview), h('p', { class: 'small' }, w.overviewLead)),
-          h('div', { class: 'row push' }, h('button', { 'data-key': 'add', onclick: () => endpointDialog() }, w.addEndpoint), h('button', { class: 'main', 'data-key': 'all', disabled: busy || !able.length, onclick: act(async () => { await api('check', { names: able }); await poll(); }) }, w.testAll))),
+          h('div', { class: 'row push' }, h('button', { 'data-key': 'tools', onclick: act(toolsDialog) }, w.localTools), h('button', { 'data-key': 'add', onclick: () => endpointDialog() }, w.addEndpoint), h('button', { class: 'main', 'data-key': 'all', disabled: busy || !able.length, onclick: act(async () => { await api('check', { names: able }); await poll(); }) }, w.testAll))),
         h('div', { class: 'stats' }, stat('', list.length, w.sEndpoints), stat('ok', ok, w.sOk), stat('bad', bad, w.sBad), stat('warn', list.length - ok - bad, w.sOther)),
         h('div', { class: 'cards' }, list.map(endpointCard)));
     }
@@ -363,7 +561,7 @@ function endpointDialog(e = {}) {
     }
   }, h('div', { class: 'form' },
     field(w.baseUrl, f.base_url), h('div', { class: 'two' }, field(w.protocol, f.api), field(w.model, f.model)),
-    h('div', { class: 'two' }, field(w.keyEnv, f.api_key_env, w.keyEnvHint), field(w.keyPaste, f.key, e.key === 'memory' ? w.keyKept : w.keyPasteHint)),
+    h('div', { class: 'two' }, field(w.keyEnv, f.api_key_env, w.keyEnvHint), field(w.keyPaste, f.key, e.key === 'memory' ? w.keyKept : e.key_from ? w.toolKey(e.key_from) : w.keyPasteHint)),
     field(w.name, f.name, w.nameHint),
     h('details', { open: !!(e.expect || e.reasoning_effort) }, h('summary', null, w.more), h('div', { class: 'form' }, h('div', { class: 'two' }, field(w.expect, f.expect, w.expectHint), field(w.effort, f.reasoning_effort)), h('label', { class: 'check' }, joins, w.joins)))),
   h('div', { class: 'bottom' },
@@ -379,7 +577,7 @@ function endpointDialog(e = {}) {
 
 // ---------- one check ----------
 
-const manual = { mode: 'api', job: null, result: null, error: null, form: {}, which: '', set: null, replies: ['', '', ''], pasteModel: '' };
+const manual = { mode: 'api', local: null, job: null, result: null, error: null, form: {}, which: '', set: null, replies: ['', '', ''], pasteModel: '' };
 
 const modelHint = (input) => {
   const el = h('small');
@@ -426,6 +624,7 @@ const check = {
         event.preventDefault();
         manual.result = null;
         manual.error = null;
+        manual.local = null;
         try {
           manual.job = (await api('check', known ? { names: [known.name], rounds: v.rounds } : { ...v, api: api_.value })).id;
           await poll();
@@ -493,7 +692,7 @@ const check = {
     const r = manual.result;
     const v = manual.form;
     const add = r && !manual.which && manual.mode === 'api' && r.api && !r.name
-      && h('button', { onclick: () => endpointDialog({ fresh: true, base_url: v.base_url, api: r.api.protocol, model: r.api.model, expect: v.expect, reasoning_effort: v.reasoning_effort, pasted: v.key }) }, w.addThis);
+      && (manual.local ? h('button', { onclick: act(() => addTool(manual.local)) }, w.addThis) : h('button', { onclick: () => endpointDialog({ fresh: true, base_url: v.base_url, api: r.api.protocol, model: r.api.model, expect: v.expect, reasoning_effort: v.reasoning_effort, pasted: v.key }) }, w.addThis));
     swap(out, h('div', { class: 'out' }, manual.job && job ? h('div', { class: 'card' }, progressView(job, item))
       : r ? h('div', { class: 'card' }, resultView(r, [add]))
         : manual.error ? h('div', { class: 'notice' }, manual.error)
@@ -521,8 +720,8 @@ const patrol = {
       h('section', null, h('h3', null, w.patrolWho),
         state.endpoints.length ? h('div', { class: 'table' }, h('table', null, h('thead', null, h('tr', null, [w.endpoint, w.model, w.keyFrom, ''].map((x) => h('th', null, x)))), h('tbody', null, state.endpoints.map((e) => h('tr', null,
           h('td', { class: 'wrap' }, e.name), h('td', { class: 'mono' }, e.expect || e.model),
-          h('td', null, e.key === 'memory' ? w.inMemory : [w.fromEnv, ' ', h('code', null, e.api_key_env || 'CCFP_API_KEY')]),
-          h('td', null, !e.identify ? h('span', { class: 'pill' }, icon('none'), w.noPart) : e.key === 'missing' ? h('span', { class: 'pill warn', 'data-tip': w.noKeyTip(e.api_key_env || 'CCFP_API_KEY') }, icon('note'), w.noKey) : h('span', { class: 'pill ok' }, icon('ok'), w.takesPart))))))) : h('p', { class: 'muted' }, w.emptyHead)),
+          h('td', null, e.key === 'memory' ? w.inMemory : e.key_from ? w.fromTool(e.key_from) : [w.fromEnv, ' ', h('code', null, e.api_key_env || 'CCFP_API_KEY')]),
+          h('td', null, !e.identify ? h('span', { class: 'pill' }, icon('none'), w.noPart) : e.key === 'missing' ? h('span', { class: 'pill warn', 'data-tip': noKeyTip(e) }, icon('note'), w.noKey) : h('span', { class: 'pill ok' }, icon('ok'), w.takesPart))))))) : h('p', { class: 'muted' }, w.emptyHead)),
       h('section', null, h('h3', null, w.pushTo), state.notify.length
         ? h('div', { class: 'table' }, h('table', null, h('tbody', null, state.notify.map((s) => h('tr', null, h('td', null, h('code', null, s.env)), h('td', null, s.type || '-'), h('td', { class: 'wrap' }, s.error ? [h('span', { class: 'pill warn' }, icon('note'), w.pushMissing), ' ', h('span', { class: 'small muted' }, s.error[lang])] : h('span', { class: 'pill ok' }, icon('ok'), w.pushReady)))))))
         : h('p', { class: 'small muted' }, w.pushNone, ' ', h('code', null, '"notify": ["CCFP_WEBHOOK_URL"]')))));

@@ -22,9 +22,9 @@ context behind an API relay: one command tells you.</p>
 </div>
 
 > [!TIP]
-> **New in v2.14: find out which model it really is, with a web page.** `ccfp identify` has the model write three lists of numbers and
-> tells from its habits which of 90 models it resembles. `ccfp ui` opens a local page to check with one click, on a schedule, and to
-> look back. [How to use it →](#-which-model-is-it-really-ccfp-identify--ccfp-ui)
+> **New in v2.15: check the endpoint you are using right now.** `ccfp identify --local` reads the address, model and key that Claude
+> Code, Codex and Gemini CLI use on this computer, so there is nothing to type. In `ccfp ui` it is one button, and a result can be
+> saved as an image to share. [How to use it →](#check-the-endpoint-your-claude-code--codex-uses)
 
 **Ever feel like your AI assistant suddenly got "dumber"? Suspect the model was secretly swapped and isn't actually what the provider claims?**
 
@@ -42,6 +42,7 @@ CCFingerprint makes the model answer a set of probes, then scores the answers **
   resembles; point `ccfp probe` at an API relay; run `ccfp iq` for downgrades (tasks are generated fresh from a random seed, so
   they cannot be memorised).
 - **A web page**: `ccfp ui` opens on your own computer, with an overview, single checks, a schedule and the history.
+- **No address or key to type**: `ccfp identify --local` checks what Claude Code, Codex and Gemini CLI on this computer use now.
 - **Reads the API's own signals**: returned `model` field, prompt token counts, `<think>` tags, response ids,
   reasoning tokens. Model swaps, rotating routes and injected hidden prompts leave traces here.
 - **Compares against the official API**: save one run against the official endpoint as a baseline, then compare a
@@ -142,6 +143,7 @@ The model writes three lists of about 300 integers from 1 to 355 "off the top of
 ```bash
 export CCFP_API_KEY="sk-..."          # PowerShell: $env:CCFP_API_KEY = "sk-..."
 ccfp identify --base-url https://relay.example.com/v1 --model gpt-6.3-astra --lang en
+ccfp identify --local --lang en       # check what Claude Code / Codex on this computer use now
 ccfp ui --lang en                     # or do it in a local web page
 ```
 
@@ -163,6 +165,25 @@ ccfp ui --lang en                     # or do it in a local web page
 - **Chat apps and subscriptions without an API key**: `ccfp identify --sheet --lang en` writes three prompts to paste into the chat; put the replies back into the file and run `ccfp identify --grade ccfp-identify-sheet.md --model <the model you picked> --lang en`. `ccfp ui` takes pasted replies too.
 - **Several endpoints, on a schedule**: `ccfp identify --config ccfp.config.json --every 6h` uses the [config file](#-monitor-several-relays-ccfp-run--ccfp-watch) of `ccfp run` and the same [group messages](#get-a-message-when-something-changes). `"identify": false` leaves an endpoint out.
 
+### Check the endpoint your Claude Code / Codex uses
+
+```bash
+ccfp identify --local --lang en          # every tool that is found
+ccfp identify --local codex --lang en    # one of them: claude-code, codex or gemini-cli
+```
+
+In the web page it is "Check what this computer uses" ("Local tools" at the top of the overview):
+
+<p align="center">
+  <img src="docs/assets/ui-tools-en.webp" alt="Tools on this computer: the address and model that Claude Code, Codex and Gemini CLI use now, ready to check" width="60%" />
+</p>
+
+- **Where it looks**: `~/.claude/settings.json` for Claude Code, `~/.codex/config.toml` and `auth.json` for Codex, `~/.gemini` for Gemini CLI, and their environment variables. Only your user settings are read, never those of a project folder, so opening somebody's repository cannot send your key elsewhere.
+- **The key** goes only to the address in those settings. It is not shown and not written to a file. "Add to overview" stores just `"key_from": "codex"`; once the tool uses another address, the old endpoint no longer gets the key. Endpoints of `ccfp run` / `ccfp watch` accept `key_from` too.
+- **Short names such as `opus` or `sonnet`** are taken as the newest version, and you are told which one. Use `--model` for another.
+- **What cannot be checked**: tools signed in with a Claude, ChatGPT or Google account (no API key; paste replies instead, see above), cloud platforms such as Bedrock and Vertex, and keys that a script fetches (`apiKeyHelper`).
+- Some relays admit only the original client and refuse any other request. That shows as a failed check and says nothing about the model.
+
 ### The web page (`ccfp ui`)
 
 <p align="center">
@@ -171,6 +192,12 @@ ccfp ui --lang en                     # or do it in a local web page
 <p align="center"><sub>A demonstration: the line names are made up, and a local fake relay replays real model replies published by Dubias.</sub></p>
 
 Four pages: overview, a single check (through the API or with pasted replies), schedule, history. Chinese and English, light and dark.
+
+A result can be saved as an image for a chat or a post. The address of the endpoint is never on it, and its name only if you tick the box:
+
+<p align="center">
+  <img src="docs/assets/ui-share-en.webp" alt="A result saved as an image: conclusion, ordered model, closest model, number stripes" width="60%" />
+</p>
 
 - Only this computer can open it: it listens on `127.0.0.1` and wants the address with the token that it prints at the start.
 - A key entered in the page stays in memory, is never written to a file, and is gone when you stop it. The config file holds only the name of an environment variable.
@@ -496,6 +523,7 @@ Exit codes: `0` ok; `1` bad arguments or files; `2` confidence below `--fail-und
 | `ccfp init --ai <type>` | Install the `/fingerprint` command |
 | `ccfp verify [report]` | Score `ccfp-report.json` locally (defaults to current dir) |
 | `ccfp identify --base-url <url> --model <id>` | Tell from its number habits which model an endpoint resembles |
+| `ccfp identify --local [tool]` | Check the endpoint that Claude Code / Codex / Gemini CLI on this computer use now |
 | `ccfp identify --config <file> --every <interval>` | Check every endpoint in the config on a timer, with a message on changes |
 | `ccfp identify --sheet` / `--grade <file>` / `--list` | Write prompts to paste into a chat app / score the file with the replies / list the models of the library |
 | `ccfp ui` | Open the local web page: overview, single check, schedule, history |
@@ -571,7 +599,21 @@ Skill files set `disable-model-invocation: true`, so the probe only runs when yo
 
 ## 🆕 Changelog
 
-### v2.14
+### v2.15
+
+- **Check the endpoint you are using right now**: `ccfp identify --local`, or one button in the web page. Address, model and key come from
+  the settings of Claude Code, Codex and Gemini CLI. See
+  [Check the endpoint your Claude Code / Codex uses](#check-the-endpoint-your-claude-code--codex-uses).
+- **Save a result as an image**: download or copy it. The address of the endpoint is not on it.
+- An endpoint may say `"key_from": "claude-code"` (or `codex`, `gemini-cli`): the key comes from the settings of that tool and is not in the
+  config file.
+- **Fewer false alarms**: when single requests of `ccfp probe` failed (rate limit, dropped connection), they were scored as "does not know"
+  or "cannot do" and could even lead to "older than claimed". Those questions are no longer scored, and the report says how many
+  requests failed. Run `ccfp verify` on an old report to score it again.
+- The dataset is unchanged, so histories and baselines continue.
+
+<details>
+<summary><b>v2.14: which model is it really, and a web page</b></summary>
 
 - **`ccfp identify`: which model does the endpoint resemble?** 3 requests, number habits compared with a library of 90 models. If the
   result does not fit, new prompts follow; "probably another model" needs two rounds that point to the same one. See
@@ -581,6 +623,8 @@ Skill files set `disable-model-invocation: true`, so the probe only runs when yo
   messages your group when a model is swapped.
 - The library and the scoring come from [Dubias](https://github.com/Ikaleio/dubias) (MIT). The accuracy was measured by replaying its
   published real replies, not on paid APIs; please open an issue if a result is clearly wrong.
+
+</details>
 
 <details>
 <summary><b>v2.13: a message when something changes</b></summary>
